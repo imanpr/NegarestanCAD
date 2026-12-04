@@ -12,7 +12,8 @@ using NegarestanCAD.Models;
 namespace NegarestanCAD.Services;
 
 /// <summary>
-/// موتور ساخت و چاپ سند رسمی مهندسی (A4 / A3، عمودی / افقی) با پشتیبانی همزمان از نقشه CAD و نقشه ماهواره‌ای
+/// موتور ساخت و چاپ سند رسمی مهندسی (A4 / A3، عمودی / افقی) با پشتیبانی همزمان از نقشه CAD و ماهواره،
+/// چاپ تکی یک مالک یا چاپ گروهی همه محدوده‌های روشن همراه با نام مالک، حریم/عقب‌نشینی و گزارش تداخل
 /// </summary>
 public static class OfficialPrintService
 {
@@ -38,8 +39,30 @@ public static class OfficialPrintService
         int activeZone = 41,
         bool activeNorthern = true,
         double fallbackLat = 25.135843248135032,
-        double fallbackLon = 61.18867633933179)
+        double fallbackLon = 61.18867633933179,
+        IReadOnlyList<SurveyFeature>? featuresToPrint = null,
+        IReadOnlyList<FeatureOverlapInfo>? overlaps = null)
     {
+        bool isMultiMode = settings.PrintAllVisibleFeatures && featuresToPrint != null && featuresToPrint.Count > 1;
+        var activePrintFeatures = (featuresToPrint != null && featuresToPrint.Count > 0)
+            ? featuresToPrint
+            : new[]
+            {
+                new SurveyFeature
+                {
+                    Name = string.IsNullOrWhiteSpace(settings.OwnerName) ? "محدوده 1" : settings.OwnerName,
+                    ColorHex = "#B91C1C",
+                    IsVisible = true,
+                    IsClosedPolygon = metrics.IsPolygonClosed,
+                    Points = new System.Collections.ObjectModel.ObservableCollection<SurveyPoint>(points),
+                    Metrics = metrics
+                }
+            };
+
+        var printOverlaps = isMultiMode && overlaps != null
+            ? overlaps
+            : Array.Empty<FeatureOverlapInfo>();
+
         Size pageSize = GetPageSizeDips(settings);
         double margin = 28;
 
@@ -74,12 +97,10 @@ public static class OfficialPrintService
         mainLayout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         mainLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        // 1. نوار عنوان و کارتوش بالا
-        var headerBlock = BuildHeaderCartouche(settings, points, metrics, persianDigits, activeZone, activeNorthern);
+        var headerBlock = BuildHeaderCartouche(settings, points, metrics, persianDigits, activeZone, activeNorthern, isMultiMode, activePrintFeatures.Count);
         Grid.SetRow(headerBlock, 0);
         mainLayout.Children.Add(headerBlock);
 
-        // 2. بخش میانی: نقشه (CAD / ماهواره / هر دو کنار هم) + جداول
         var bodyGrid = new Grid { Margin = new Thickness(0, 8, 0, 8) };
         bool isLandscape = settings.Orientation == PaperOrientationOption.Landscape;
 
@@ -96,8 +117,10 @@ public static class OfficialPrintService
             bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
         }
 
-        UIElement mapArea = BuildMapsArea(cadModel, points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon);
-        var tablesPanel = BuildTablesPanel(points, metrics, settings, persianDigits);
+        UIElement mapArea = BuildMapsArea(cadModel, activePrintFeatures, printOverlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon);
+        UIElement tablesPanel = isMultiMode
+            ? BuildMultiFeatureSummaryPanel(activePrintFeatures, printOverlaps, settings, persianDigits)
+            : BuildTablesPanel(points, metrics, settings, persianDigits, activePrintFeatures.FirstOrDefault());
 
         if (isLandscape)
         {
@@ -115,8 +138,9 @@ public static class OfficialPrintService
         Grid.SetRow(bodyGrid, 1);
         mainLayout.Children.Add(bodyGrid);
 
-        // 3. فوتر رسمی
-        var footer = BuildFooterBlock(settings, metrics, persianDigits);
+        var footer = isMultiMode
+            ? BuildMultiFooterBlock(settings, activePrintFeatures, printOverlaps, persianDigits)
+            : BuildFooterBlock(settings, metrics, persianDigits, activePrintFeatures.FirstOrDefault());
         Grid.SetRow(footer, 2);
         mainLayout.Children.Add(footer);
 
@@ -133,8 +157,9 @@ public static class OfficialPrintService
 
     private static UIElement BuildMapsArea(
         CadRenderModel? cadModel,
-        IReadOnlyList<SurveyPoint> points,
-        PolygonMetrics metrics,
+        IReadOnlyList<SurveyFeature> features,
+        IReadOnlyList<FeatureOverlapInfo> overlaps,
+        bool isMultiMode,
         PrintSettings settings,
         bool persianDigits,
         int activeZone,
@@ -180,25 +205,24 @@ public static class OfficialPrintService
 
         if (effectiveMode == PrintMapMode.CadOnly)
         {
-            return WrapMap(new PrintCadMapElement(cadModel, points, metrics, settings, persianDigits), "نقشه کدی (CAD / UTM)");
+            return WrapMap(new PrintCadMapElement(cadModel, features, overlaps, isMultiMode, settings, persianDigits), "نقشه کدی (CAD / UTM)");
         }
 
         if (effectiveMode == PrintMapMode.SatelliteOnly)
         {
             return WrapMap(
-                new PrintSatelliteMapElement(points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon),
+                new PrintSatelliteMapElement(features, overlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon),
                 "تصویر ماهواره‌ای زمین");
         }
 
-        // حالت دوگانه: نقشه CAD و نقشه ماهواره‌ای کنار هم
         var split = new Grid();
         split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
         split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var cadBox = WrapMap(new PrintCadMapElement(cadModel, points, metrics, settings, persianDigits), "نقشه کدی (CAD / UTM)");
+        var cadBox = WrapMap(new PrintCadMapElement(cadModel, features, overlaps, isMultiMode, settings, persianDigits), "نقشه کدی (CAD / UTM)");
         var satBox = WrapMap(
-            new PrintSatelliteMapElement(points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon),
+            new PrintSatelliteMapElement(features, overlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon),
             "تصویر ماهواره‌ای زمین");
 
         Grid.SetColumn(cadBox, 0);
@@ -217,7 +241,9 @@ public static class OfficialPrintService
         int activeZone = 41,
         bool activeNorthern = true,
         double fallbackLat = 25.135843248135032,
-        double fallbackLon = 61.18867633933179)
+        double fallbackLon = 61.18867633933179,
+        IReadOnlyList<SurveyFeature>? featuresToPrint = null,
+        IReadOnlyList<FeatureOverlapInfo>? overlaps = null)
     {
         var dlg = new PrintDialog();
         dlg.PrintTicket.PageOrientation = settings.Orientation == PaperOrientationOption.Landscape
@@ -231,7 +257,7 @@ public static class OfficialPrintService
             return false;
 
         Size targetSize = GetPageSizeDips(settings);
-        Grid sheet = BuildOfficialSheetVisual(cadModel, points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon);
+        Grid sheet = BuildOfficialSheetVisual(cadModel, points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, featuresToPrint, overlaps);
 
         var fixedDoc = new FixedDocument();
         fixedDoc.DocumentPaginator.PageSize = targetSize;
@@ -260,10 +286,12 @@ public static class OfficialPrintService
         int activeZone = 41,
         bool activeNorthern = true,
         double fallbackLat = 25.135843248135032,
-        double fallbackLon = 61.18867633933179)
+        double fallbackLon = 61.18867633933179,
+        IReadOnlyList<SurveyFeature>? featuresToPrint = null,
+        IReadOnlyList<FeatureOverlapInfo>? overlaps = null)
     {
         Size size = GetPageSizeDips(settings);
-        Grid sheet = BuildOfficialSheetVisual(cadModel, points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon);
+        Grid sheet = BuildOfficialSheetVisual(cadModel, points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, featuresToPrint, overlaps);
 
         const double dpi = 300.0;
         double scale = dpi / 96.0;
@@ -279,7 +307,15 @@ public static class OfficialPrintService
         encoder.Save(fs);
     }
 
-    private static UIElement BuildHeaderCartouche(PrintSettings settings, IReadOnlyList<SurveyPoint> points, PolygonMetrics metrics, bool persianDigits, int activeZone, bool activeNorthern)
+    private static UIElement BuildHeaderCartouche(
+        PrintSettings settings,
+        IReadOnlyList<SurveyPoint> points,
+        PolygonMetrics metrics,
+        bool persianDigits,
+        int activeZone,
+        bool activeNorthern,
+        bool isMultiMode,
+        int featureCount)
     {
         var border = new Border
         {
@@ -328,6 +364,8 @@ public static class OfficialPrintService
         });
 
         var metaParts = new List<string>();
+        if (isMultiMode)
+            metaParts.Add($"گزارش تطبیقی {featureCount} محدوده / مالک");
         if (!string.IsNullOrWhiteSpace(settings.OwnerName)) metaParts.Add($"مالک / متقاضی: {settings.OwnerName}");
         if (!string.IsNullOrWhiteSpace(settings.ParcelNumber)) metaParts.Add($"پلاک ثبتی: {settings.ParcelNumber}");
         if (!string.IsNullOrWhiteSpace(settings.LocationAddress)) metaParts.Add($"نشانی: {settings.LocationAddress}");
@@ -363,7 +401,103 @@ public static class OfficialPrintService
         return border;
     }
 
-    private static UIElement BuildTablesPanel(IReadOnlyList<SurveyPoint> points, PolygonMetrics metrics, PrintSettings settings, bool persianDigits)
+    private static UIElement BuildMultiFeatureSummaryPanel(
+        IReadOnlyList<SurveyFeature> features,
+        IReadOnlyList<FeatureOverlapInfo> overlaps,
+        PrintSettings settings,
+        bool persianDigits)
+    {
+        var stack = new StackPanel();
+        stack.Children.Add(BuildSectionHeader("جدول خلاصه محدوده‌ها و مالکین"));
+
+        var grid = BuildTableGrid(new[] { "رنگ", "نام مالک / محدوده", "نوع", "مساحت / طول", "محیط (m)" });
+        int maxRows = Math.Min(features.Count, 26);
+
+        for (int i = 0; i < maxRows; i++)
+        {
+            var f = features[i];
+            int rowIdx = i + 1;
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var bg = i % 2 == 1 ? new SolidColorBrush(Color.FromRgb(248, 250, 252)) : Brushes.White;
+
+            Color c = ParseColor(f.ColorHex, Color.FromRgb(2, 132, 199));
+            var swatchBorder = new Border
+            {
+                BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
+                BorderThickness = new Thickness(0.5),
+                Background = bg,
+                Padding = new Thickness(4, 2, 4, 2),
+                Child = new Border
+                {
+                    Width = 14,
+                    Height = 10,
+                    CornerRadius = new CornerRadius(2),
+                    Background = new SolidColorBrush(c),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            Grid.SetRow(swatchBorder, rowIdx);
+            Grid.SetColumn(swatchBorder, 0);
+            grid.Children.Add(swatchBorder);
+
+            double perim = settings.UseGroundArea ? f.Metrics.GroundPerimeterMeters : f.Metrics.PlanarPerimeterMeters;
+            string mainVal = f.Metrics.IsPolygonClosed
+                ? $"{PersianTextHelper.FormatNumber(settings.UseGroundArea ? f.Metrics.GroundAreaSqMeters : f.Metrics.PlanarAreaSqMeters, 2, persianDigits)} m²"
+                : $"{PersianTextHelper.FormatNumber(perim, 2, persianDigits)} m";
+
+            string[] vals = { f.Name, f.TypeBadge, mainVal, PersianTextHelper.FormatNumber(perim, 2, persianDigits) };
+            for (int col = 0; col < vals.Length; col++)
+            {
+                var cell = new Border
+                {
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
+                    BorderThickness = new Thickness(0.5),
+                    Background = bg,
+                    Padding = new Thickness(4, 2, 4, 2),
+                    Child = new TextBlock
+                    {
+                        Text = vals[col],
+                        FontSize = 8.5,
+                        FlowDirection = col >= 2 ? FlowDirection.LeftToRight : FlowDirection.RightToLeft,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        FontWeight = col == 0 ? FontWeights.Bold : FontWeights.Normal
+                    }
+                };
+                Grid.SetRow(cell, rowIdx);
+                Grid.SetColumn(cell, col + 1);
+                grid.Children.Add(cell);
+            }
+        }
+        stack.Children.Add(grid);
+
+        if (overlaps.Count > 0)
+        {
+            stack.Children.Add(new Border { Height = 8 });
+            stack.Children.Add(BuildSectionHeader("گزارش تداخل (همپوشانی) املاک"));
+            var ovGrid = BuildTableGrid(new[] { "ملک اول", "ملک دوم", "مساحت تداخل (m²)" });
+            for (int i = 0; i < Math.Min(overlaps.Count, 12); i++)
+            {
+                var ov = overlaps[i];
+                AddTableRow(ovGrid, i, new[]
+                {
+                    ov.FeatureAName,
+                    ov.FeatureBName,
+                    PersianTextHelper.FormatNumber(ov.OverlapAreaSqMeters, 2, persianDigits)
+                });
+            }
+            stack.Children.Add(ovGrid);
+        }
+
+        return stack;
+    }
+
+    private static UIElement BuildTablesPanel(
+        IReadOnlyList<SurveyPoint> points,
+        PolygonMetrics metrics,
+        PrintSettings settings,
+        bool persianDigits,
+        SurveyFeature? singleFeature)
     {
         var stack = new StackPanel();
 
@@ -409,10 +543,98 @@ public static class OfficialPrintService
             stack.Children.Add(edgeGrid);
         }
 
+        if (singleFeature != null && settings.ShowOffsetBuffers && Math.Abs(singleFeature.OffsetMeters) > 1e-4 && singleFeature.OffsetPolygon.Count >= 3)
+        {
+            stack.Children.Add(new Border { Height = 8 });
+            string offTitle = singleFeature.OffsetMeters >= 0 ? "حریم بیرونی (Offset)" : "عقب‌نشینی داخلی (Setback)";
+            stack.Children.Add(new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(255, 247, 237)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(234, 88, 12)),
+                BorderThickness = new Thickness(0.8),
+                Padding = new Thickness(6, 4, 6, 4),
+                Child = new TextBlock
+                {
+                    Text = $"{offTitle}: {PersianTextHelper.FormatPlainNumber(Math.Abs(singleFeature.OffsetMeters), 2, persianDigits)} متر  |  مساحت نوار حریم/عقب‌نشینی: {PersianTextHelper.FormatNumber(singleFeature.OffsetAreaDeltaSqMeters, 2, persianDigits)} مترمربع",
+                    FontSize = 8.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(154, 52, 18)),
+                    TextWrapping = TextWrapping.Wrap
+                }
+            });
+        }
+
         return stack;
     }
 
-    private static UIElement BuildFooterBlock(PrintSettings settings, PolygonMetrics metrics, bool persianDigits)
+    private static UIElement BuildMultiFooterBlock(
+        PrintSettings settings,
+        IReadOnlyList<SurveyFeature> features,
+        IReadOnlyList<FeatureOverlapInfo> overlaps,
+        bool persianDigits)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+
+        double totalArea = features.Where(f => f.Metrics.IsPolygonClosed)
+            .Sum(f => settings.UseGroundArea ? f.Metrics.GroundAreaSqMeters : f.Metrics.PlanarAreaSqMeters);
+        double totalOverlap = overlaps.Sum(o => o.OverlapAreaSqMeters);
+
+        var summaryBorder = new Border
+        {
+            BorderBrush = new SolidColorBrush(Color.FromRgb(30, 58, 95)),
+            BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Color.FromRgb(241, 245, 249)),
+            Padding = new Thickness(10, 6, 10, 6)
+        };
+
+        var sumStack = new StackPanel();
+        sumStack.Children.Add(new TextBlock
+        {
+            Text = $"تعداد محدوده‌ها: {features.Count}   |   مجموع مساحت محدوده‌های بسته: {PersianTextHelper.FormatNumber(totalArea, 2, persianDigits)} مترمربع ({PersianTextHelper.FormatPlainNumber(totalArea / 10000.0, 4, persianDigits)} هکتار)",
+            FontSize = 10.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+        });
+
+        string overlapLine = overlaps.Count > 0
+            ? $"⚠️ تعداد تداخل شناسایی‌شده: {overlaps.Count} مورد (مجموع مساحت همپوشانی: {PersianTextHelper.FormatNumber(totalOverlap, 2, persianDigits)} مترمربع)"
+            : "✓ هیچ همپوشانی (تداخل) بین محدوده‌های بسته شناسایی نشد.";
+        sumStack.Children.Add(new TextBlock
+        {
+            Text = overlapLine,
+            FontSize = 9.5,
+            Margin = new Thickness(0, 3, 0, 0),
+            Foreground = overlaps.Count > 0 ? new SolidColorBrush(Color.FromRgb(185, 28, 28)) : new SolidColorBrush(Color.FromRgb(21, 128, 61)),
+            FontWeight = FontWeights.SemiBold
+        });
+
+        if (!string.IsNullOrWhiteSpace(settings.Notes))
+        {
+            sumStack.Children.Add(new TextBlock
+            {
+                Text = $"توضیحات: {settings.Notes}",
+                FontSize = 9,
+                Margin = new Thickness(0, 3, 0, 0),
+                Foreground = Brushes.DimGray,
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        summaryBorder.Child = sumStack;
+        Grid.SetColumn(summaryBorder, 0);
+        grid.Children.Add(summaryBorder);
+
+        var sigBorder = BuildSignatureBlock(settings);
+        Grid.SetColumn(sigBorder, 2);
+        grid.Children.Add(sigBorder);
+
+        return grid;
+    }
+
+    private static UIElement BuildFooterBlock(PrintSettings settings, PolygonMetrics metrics, bool persianDigits, SurveyFeature? singleFeature)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
@@ -483,6 +705,15 @@ public static class OfficialPrintService
         Grid.SetColumn(summaryBorder, 0);
         grid.Children.Add(summaryBorder);
 
+        var sigBorder = BuildSignatureBlock(settings);
+        Grid.SetColumn(sigBorder, 2);
+        grid.Children.Add(sigBorder);
+
+        return grid;
+    }
+
+    private static Border BuildSignatureBlock(PrintSettings settings)
+    {
         var sigBorder = new Border
         {
             BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
@@ -503,10 +734,7 @@ public static class OfficialPrintService
             Foreground = Brushes.Gray
         });
         sigBorder.Child = sigStack;
-        Grid.SetColumn(sigBorder, 2);
-        grid.Children.Add(sigBorder);
-
-        return grid;
+        return sigBorder;
     }
 
     private static UIElement BuildSectionHeader(string title) => new Border
@@ -579,6 +807,17 @@ public static class OfficialPrintService
             Grid.SetColumn(cell, i);
             g.Children.Add(cell);
         }
+    }
+
+    private static Color ParseColor(string? hex, Color fallback)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(hex))
+                return (Color)ColorConverter.ConvertFromString(hex);
+        }
+        catch { }
+        return fallback;
     }
 
     private static void DrawNorthArrowShared(DrawingContext dc, Visual visual, Point center, bool lightBg)
@@ -659,21 +898,29 @@ public static class OfficialPrintService
             new SolidColorBrush(color), VisualTreeHelper.GetDpi(visual).PixelsPerDip);
     }
 
-    /// <summary>المان برداری نقشه CAD برای چاپ رسمی</summary>
+    /// <summary>المان برداری نقشه CAD برای چاپ رسمی (تکی و چندمحدوده‌ای)</summary>
     private sealed class PrintCadMapElement : FrameworkElement
     {
         private readonly CadRenderModel? _cad;
-        private readonly IReadOnlyList<SurveyPoint> _points;
-        private readonly PolygonMetrics _metrics;
+        private readonly IReadOnlyList<SurveyFeature> _features;
+        private readonly IReadOnlyList<FeatureOverlapInfo> _overlaps;
+        private readonly bool _isMultiMode;
         private readonly PrintSettings _settings;
         private readonly bool _persianDigits;
 
-        public PrintCadMapElement(CadRenderModel? cad, IReadOnlyList<SurveyPoint> points, PolygonMetrics metrics, PrintSettings settings, bool persianDigits)
+        public PrintCadMapElement(
+            CadRenderModel? cad,
+            IReadOnlyList<SurveyFeature> features,
+            IReadOnlyList<FeatureOverlapInfo> overlaps,
+            bool isMultiMode,
+            PrintSettings settings,
+            bool persianDigits)
         {
             FlowDirection = FlowDirection.LeftToRight;
             _cad = cad;
-            _points = points;
-            _metrics = metrics;
+            _features = features;
+            _overlaps = overlaps;
+            _isMultiMode = isMultiMode;
             _settings = settings;
             _persianDigits = persianDigits;
             ClipToBounds = true;
@@ -687,17 +934,18 @@ public static class OfficialPrintService
 
             dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, w, h));
 
+            var allPts = _features.SelectMany(f => f.Points).ToList();
             double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
             double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
 
-            if (_points.Count > 0)
+            if (allPts.Count > 0)
             {
-                minX = _points.Min(p => p.Easting);
-                minY = _points.Min(p => p.Northing);
-                maxX = _points.Max(p => p.Easting);
-                maxY = _points.Max(p => p.Northing);
+                minX = allPts.Min(p => p.Easting);
+                minY = allPts.Min(p => p.Northing);
+                maxX = allPts.Max(p => p.Easting);
+                maxY = allPts.Max(p => p.Northing);
 
-                if (_points.Count == 1 || (maxX - minX < 1e-6 && maxY - minY < 1e-6))
+                if (allPts.Count == 1 || (maxX - minX < 1e-6 && maxY - minY < 1e-6))
                 {
                     minX -= 45.0; maxX += 45.0;
                     minY -= 45.0; maxY += 45.0;
@@ -725,7 +973,6 @@ public static class OfficialPrintService
             double cx = (minX + maxX) * 0.5;
             double cy = (minY + maxY) * 0.5;
             double scale = Math.Min((w * 0.86) / Math.Max(1.0, maxX - minX), (h * 0.80) / Math.Max(1.0, maxY - minY));
-
             Point W2S(double wx, double wy) => new((wx - cx) * scale + w * 0.5, -(wy - cy) * scale + h * 0.48);
 
             if (_settings.IncludeDwgUnderlay && _cad != null)
@@ -734,9 +981,19 @@ public static class OfficialPrintService
                 var grayPen = new Pen(new SolidColorBrush(Color.FromRgb(185, 195, 208)), 0.65);
                 grayPen.Freeze();
 
-                foreach (var hatch in _cad.Hatches)
+                double vHalfW = (w * 0.55) / scale;
+                double vHalfH = (h * 0.55) / scale;
+                double vMinX = cx - vHalfW, vMaxX = cx + vHalfW;
+                double vMinY = cy - vHalfH, vMaxY = cy + vHalfH;
+
+                var hIndices = _cad.SpatialGrid?.QueryHatches(vMinX, vMinY, vMaxX, vMaxY);
+                int hCount = hIndices?.Count ?? _cad.Hatches.Count;
+                for (int hi = 0; hi < hCount; hi++)
                 {
+                    var hatch = _cad.Hatches[hIndices != null ? hIndices[hi] : hi];
                     if (!visibleLayers.Contains(hatch.LayerName) || hatch.Loops.Count == 0) continue;
+                    if (hatch.MaxX < vMinX || hatch.MinX > vMaxX || hatch.MaxY < vMinY || hatch.MinY > vMaxY) continue;
+
                     var geo = new StreamGeometry { FillRule = FillRule.EvenOdd };
                     bool hasLoop = false;
                     using (var ctx = geo.Open())
@@ -745,7 +1002,6 @@ public static class OfficialPrintService
                         {
                             if (loop.Count < 3) continue;
                             var sPts = loop.Select(p => W2S(p.X, p.Y)).ToArray();
-                            if (sPts.Max(p => p.X) < -20 || sPts.Min(p => p.X) > w + 20 || sPts.Max(p => p.Y) < -20 || sPts.Min(p => p.Y) > h + 20) continue;
                             ctx.BeginFigure(sPts[0], true, true);
                             ctx.PolyLineTo(sPts.Skip(1).ToArray(), false, false);
                             hasLoop = true;
@@ -759,12 +1015,15 @@ public static class OfficialPrintService
                     dc.DrawGeometry(new SolidColorBrush(hc), null, geo);
                 }
 
-                foreach (var poly in _cad.Polylines)
+                var pIndices = _cad.SpatialGrid?.QueryPolylines(vMinX, vMinY, vMaxX, vMaxY);
+                int pCount = pIndices?.Count ?? _cad.Polylines.Count;
+                for (int pi = 0; pi < pCount; pi++)
                 {
+                    var poly = _cad.Polylines[pIndices != null ? pIndices[pi] : pi];
                     if (poly.Points.Count < 2 || !visibleLayers.Contains(poly.LayerName)) continue;
-                    var pts = poly.Points.Select(p => W2S(p.X, p.Y)).ToArray();
-                    if (pts.Max(p => p.X) < -20 || pts.Min(p => p.X) > w + 20 || pts.Max(p => p.Y) < -20 || pts.Min(p => p.Y) > h + 20) continue;
+                    if (poly.MaxX < vMinX || poly.MinX > vMaxX || poly.MaxY < vMinY || poly.MinY > vMaxY) continue;
 
+                    var pts = poly.Points.Select(p => W2S(p.X, p.Y)).ToArray();
                     Pen pen = _settings.GrayscaleDwgUnderlay
                         ? grayPen
                         : new Pen(new SolidColorBrush(poly.IsDefaultWhite ? Color.FromRgb(60, 70, 85) : Color.FromRgb(poly.Color.R, poly.Color.G, poly.Color.B)), 0.7);
@@ -780,45 +1039,96 @@ public static class OfficialPrintService
                 }
             }
 
-            if (_points.Count >= 1)
+            // رسم تمام محدوده‌های انتخاب‌شده برای چاپ
+            foreach (var feat in _features)
             {
-                var sPts = _points.Select(p => W2S(p.Easting, p.Northing)).ToList();
+                if (feat.Points.Count == 0) continue;
+                Color fColor = _isMultiMode
+                    ? ParseColor(feat.ColorHex, Color.FromRgb(185, 28, 28))
+                    : Color.FromRgb(185, 28, 28);
+
+                if (_settings.ShowOffsetBuffers && feat.OffsetPolygon.Count >= 3)
+                {
+                    var offPts = feat.OffsetPolygon.Select(p => W2S(p.X, p.Y)).ToList();
+                    var offGeo = new StreamGeometry();
+                    using (var ctx = offGeo.Open())
+                    {
+                        ctx.BeginFigure(offPts[0], true, true);
+                        ctx.PolyLineTo(offPts.Skip(1).ToList(), true, true);
+                    }
+                    offGeo.Freeze();
+                    var offPen = new Pen(new SolidColorBrush(Color.FromRgb(234, 88, 12)), 1.3) { DashStyle = DashStyles.Dash };
+                    dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(25, 234, 88, 12)), offPen, offGeo);
+                }
+
+                var sPts = feat.Points.Select(p => W2S(p.Easting, p.Northing)).ToList();
                 if (sPts.Count >= 2)
                 {
                     var geo = new StreamGeometry();
                     using (var ctx = geo.Open())
                     {
-                        ctx.BeginFigure(sPts[0], _metrics.IsPolygonClosed, _metrics.IsPolygonClosed);
+                        ctx.BeginFigure(sPts[0], feat.Metrics.IsPolygonClosed, feat.Metrics.IsPolygonClosed);
                         ctx.PolyLineTo(sPts.Skip(1).ToList(), true, true);
                     }
                     geo.Freeze();
-                    dc.DrawGeometry(_metrics.IsPolygonClosed ? new SolidColorBrush(Color.FromArgb(40, 2, 132, 199)) : null,
-                        new Pen(new SolidColorBrush(Color.FromRgb(185, 28, 28)), 2.0), geo);
+                    dc.DrawGeometry(
+                        feat.Metrics.IsPolygonClosed ? new SolidColorBrush(Color.FromArgb(42, fColor.R, fColor.G, fColor.B)) : null,
+                        new Pen(new SolidColorBrush(fColor), 2.0), geo);
                 }
 
-                if (_settings.ShowEdgeDistances)
+                if (!_isMultiMode && _settings.ShowEdgeDistances)
                 {
-                    foreach (var edge in _metrics.Edges)
+                    foreach (var edge in feat.Metrics.Edges)
                     {
                         Point mp = W2S(edge.MidX, edge.MidY);
                         double len = _settings.UseGroundArea ? edge.GroundLengthMeters : edge.PlanarLengthMeters;
-                        DrawPrintLabelShared(dc, this, mp, $"{PersianTextHelper.FormatNumber(len, 2, _persianDigits)} m", Colors.White, Color.FromRgb(15, 23, 42), 8.5);
+                        DrawPrintLabelShared(dc, this, mp, $"{PersianTextHelper.FormatNumber(len, 2, _persianDigits)} m",
+                            Color.FromArgb(230, 255, 255, 255), Color.FromRgb(15, 23, 42), 8.5);
                     }
                 }
 
-                for (int i = 0; i < _points.Count; i++)
+                for (int i = 0; i < feat.Points.Count; i++)
                 {
                     Point sp = sPts[i];
-                    dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(185, 28, 28)), new Pen(Brushes.White, 1.2), sp, 3.6, 3.6);
-                    DrawPrintLabelShared(dc, this, new Point(sp.X + 11, sp.Y - 10), _points[i].Label, Color.FromRgb(15, 23, 42), Colors.White, 9, FontWeights.Bold);
+                    dc.DrawEllipse(new SolidColorBrush(fColor), new Pen(Brushes.White, 1.2), sp, _isMultiMode ? 3.0 : 3.8, _isMultiMode ? 3.0 : 3.8);
+                    if (!_isMultiMode)
+                    {
+                        DrawPrintLabelShared(dc, this, new Point(sp.X + 11, sp.Y - 10), feat.Points[i].Label,
+                            Color.FromRgb(15, 23, 42), Colors.White, 9, FontWeights.Bold);
+                    }
                 }
 
-                if (_metrics.IsPolygonClosed)
+                if (feat.Points.Count >= 2)
                 {
-                    Point center = W2S(_metrics.CentroidX, _metrics.CentroidY);
-                    double area = _settings.UseGroundArea ? _metrics.GroundAreaSqMeters : _metrics.PlanarAreaSqMeters;
-                    DrawPrintLabelShared(dc, this, center, $"S = {PersianTextHelper.FormatNumber(area, 2, _persianDigits)} m²", Color.FromRgb(224, 242, 254), Color.FromRgb(12, 74, 110), 9.5, FontWeights.Bold);
+                    Point center = W2S(feat.Metrics.CentroidX, feat.Metrics.CentroidY);
+                    string valText = feat.Metrics.IsPolygonClosed
+                        ? $"{PersianTextHelper.FormatNumber(_settings.UseGroundArea ? feat.Metrics.GroundAreaSqMeters : feat.Metrics.PlanarAreaSqMeters, 2, _persianDigits)} m²"
+                        : $"{PersianTextHelper.FormatNumber(_settings.UseGroundArea ? feat.Metrics.GroundPerimeterMeters : feat.Metrics.PlanarPerimeterMeters, 2, _persianDigits)} m";
+                    string label = _settings.ShowFeatureOwnerNames && !string.IsNullOrWhiteSpace(feat.Name)
+                        ? $"{feat.Name} ({valText})"
+                        : (feat.Metrics.IsPolygonClosed ? $"S = {valText}" : $"L = {valText}");
+
+                    Color bgCol = _isMultiMode ? Color.FromArgb(230, (byte)(fColor.R * 0.5), (byte)(fColor.G * 0.5), (byte)(fColor.B * 0.5)) : Color.FromArgb(235, 30, 58, 95);
+                    DrawPrintLabelShared(dc, this, center, label, bgCol, Colors.White, 8.8, FontWeights.Bold);
                 }
+            }
+
+            // تداخل املاک
+            foreach (var ov in _overlaps)
+            {
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    foreach (var poly in ov.OverlapPolygons)
+                    {
+                        if (poly.Count < 3) continue;
+                        var pts = poly.Select(p => W2S(p.X, p.Y)).ToList();
+                        ctx.BeginFigure(pts[0], true, true);
+                        ctx.PolyLineTo(pts.Skip(1).ToList(), true, false);
+                    }
+                }
+                geo.Freeze();
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(95, 220, 38, 38)), new Pen(Brushes.Red, 1.5), geo);
             }
 
             DrawNorthArrowShared(dc, this, new Point(28, 38), lightBg: true);
@@ -826,11 +1136,12 @@ public static class OfficialPrintService
         }
     }
 
-    /// <summary>المان نقشه ماهواره‌ای برای چاپ رسمی (همراه با تایل‌های واقعی، محدوده، گوشه‌ها، فلش شمال و مقیاس)</summary>
+    /// <summary>المان نقشه ماهواره‌ای زمین برای چاپ رسمی (تکی و چندمحدوده‌ای)</summary>
     private sealed class PrintSatelliteMapElement : FrameworkElement
     {
-        private readonly IReadOnlyList<SurveyPoint> _points;
-        private readonly PolygonMetrics _metrics;
+        private readonly IReadOnlyList<SurveyFeature> _features;
+        private readonly IReadOnlyList<FeatureOverlapInfo> _overlaps;
+        private readonly bool _isMultiMode;
         private readonly PrintSettings _settings;
         private readonly bool _persianDigits;
         private readonly int _zone;
@@ -838,11 +1149,21 @@ public static class OfficialPrintService
         private readonly double _fallbackLat;
         private readonly double _fallbackLon;
 
-        public PrintSatelliteMapElement(IReadOnlyList<SurveyPoint> points, PolygonMetrics metrics, PrintSettings settings, bool persianDigits, int zone, bool isNorthern, double fallbackLat, double fallbackLon)
+        public PrintSatelliteMapElement(
+            IReadOnlyList<SurveyFeature> features,
+            IReadOnlyList<FeatureOverlapInfo> overlaps,
+            bool isMultiMode,
+            PrintSettings settings,
+            bool persianDigits,
+            int zone,
+            bool isNorthern,
+            double fallbackLat,
+            double fallbackLon)
         {
             FlowDirection = FlowDirection.LeftToRight;
-            _points = points;
-            _metrics = metrics;
+            _features = features;
+            _overlaps = overlaps;
+            _isMultiMode = isMultiMode;
             _settings = settings;
             _persianDigits = persianDigits;
             _zone = zone;
@@ -860,13 +1181,14 @@ public static class OfficialPrintService
 
             dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(15, 23, 42)), null, new Rect(0, 0, w, h));
 
+            var allPts = _features.SelectMany(f => f.Points).ToList();
             double cLat = _fallbackLat, cLon = _fallbackLon, zoom = 16.5;
-            if (_points.Count > 0)
+            if (allPts.Count > 0)
             {
-                double minLat = _points.Min(p => p.Latitude);
-                double maxLat = _points.Max(p => p.Latitude);
-                double minLon = _points.Min(p => p.Longitude);
-                double maxLon = _points.Max(p => p.Longitude);
+                double minLat = allPts.Min(p => p.Latitude);
+                double maxLat = allPts.Max(p => p.Latitude);
+                double minLon = allPts.Min(p => p.Longitude);
+                double maxLon = allPts.Max(p => p.Longitude);
                 cLat = (minLat + maxLat) * 0.5;
                 cLon = (minLon + maxLon) * 0.5;
 
@@ -910,25 +1232,49 @@ public static class OfficialPrintService
                 return new Point(w * 0.5 + (px - cpx) * zoomScale, h * 0.5 + (py - cpy) * zoomScale);
             }
 
-            if (_points.Count >= 1)
+            foreach (var feat in _features)
             {
-                var sPts = _points.Select(p => G2S(p.Latitude, p.Longitude)).ToList();
+                if (feat.Points.Count == 0) continue;
+                Color fColor = _isMultiMode
+                    ? ParseColor(feat.ColorHex, Color.FromRgb(250, 204, 21))
+                    : Color.FromRgb(250, 204, 21);
+
+                if (_settings.ShowOffsetBuffers && feat.OffsetPolygon.Count >= 3)
+                {
+                    var offPts = feat.OffsetPolygon.Select(wp =>
+                    {
+                        var g = CoordinateConverter.UtmToLatLon(wp.X, wp.Y, _zone, _isNorthern);
+                        return G2S(g.Latitude, g.Longitude);
+                    }).ToList();
+                    var offGeo = new StreamGeometry();
+                    using (var ctx = offGeo.Open())
+                    {
+                        ctx.BeginFigure(offPts[0], true, true);
+                        ctx.PolyLineTo(offPts.Skip(1).ToList(), true, true);
+                    }
+                    offGeo.Freeze();
+                    var offPen = new Pen(new SolidColorBrush(Color.FromRgb(251, 146, 60)), 1.4) { DashStyle = DashStyles.Dash };
+                    dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(30, 251, 146, 60)), offPen, offGeo);
+                }
+
+                var sPts = feat.Points.Select(p => G2S(p.Latitude, p.Longitude)).ToList();
                 if (sPts.Count >= 2)
                 {
                     var geo = new StreamGeometry();
                     using (var ctx = geo.Open())
                     {
-                        ctx.BeginFigure(sPts[0], _metrics.IsPolygonClosed, _metrics.IsPolygonClosed);
+                        ctx.BeginFigure(sPts[0], feat.Metrics.IsPolygonClosed, feat.Metrics.IsPolygonClosed);
                         ctx.PolyLineTo(sPts.Skip(1).ToList(), true, true);
                     }
                     geo.Freeze();
-                    dc.DrawGeometry(_metrics.IsPolygonClosed ? new SolidColorBrush(Color.FromArgb(65, 14, 165, 233)) : null,
-                        new Pen(new SolidColorBrush(Color.FromRgb(250, 204, 21)), 2.2), geo);
+                    dc.DrawGeometry(
+                        feat.Metrics.IsPolygonClosed ? new SolidColorBrush(Color.FromArgb(55, fColor.R, fColor.G, fColor.B)) : null,
+                        new Pen(new SolidColorBrush(fColor), 2.2), geo);
                 }
 
-                if (_settings.ShowEdgeDistances)
+                if (!_isMultiMode && _settings.ShowEdgeDistances)
                 {
-                    foreach (var edge in _metrics.Edges)
+                    foreach (var edge in feat.Metrics.Edges)
                     {
                         var mg = CoordinateConverter.UtmToLatLon(edge.MidX, edge.MidY, _zone, _isNorthern);
                         Point mp = G2S(mg.Latitude, mg.Longitude);
@@ -938,22 +1284,52 @@ public static class OfficialPrintService
                     }
                 }
 
-                for (int i = 0; i < _points.Count; i++)
+                for (int i = 0; i < feat.Points.Count; i++)
                 {
                     Point sp = sPts[i];
-                    dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(239, 68, 68)), new Pen(Brushes.White, 1.3), sp, 3.8, 3.8);
-                    DrawPrintLabelShared(dc, this, new Point(sp.X + 11, sp.Y - 10), _points[i].Label,
-                        Color.FromRgb(15, 23, 42), Colors.White, 9, FontWeights.Bold);
+                    dc.DrawEllipse(new SolidColorBrush(_isMultiMode ? fColor : Color.FromRgb(239, 68, 68)), new Pen(Brushes.White, 1.3), sp, _isMultiMode ? 3.0 : 3.8, _isMultiMode ? 3.0 : 3.8);
+                    if (!_isMultiMode)
+                    {
+                        DrawPrintLabelShared(dc, this, new Point(sp.X + 11, sp.Y - 10), feat.Points[i].Label,
+                            Color.FromRgb(15, 23, 42), Colors.White, 9, FontWeights.Bold);
+                    }
                 }
 
-                if (_metrics.IsPolygonClosed)
+                if (feat.Points.Count >= 2)
                 {
-                    var cg = CoordinateConverter.UtmToLatLon(_metrics.CentroidX, _metrics.CentroidY, _zone, _isNorthern);
+                    var cg = CoordinateConverter.UtmToLatLon(feat.Metrics.CentroidX, feat.Metrics.CentroidY, _zone, _isNorthern);
                     Point center = G2S(cg.Latitude, cg.Longitude);
-                    double area = _settings.UseGroundArea ? _metrics.GroundAreaSqMeters : _metrics.PlanarAreaSqMeters;
-                    DrawPrintLabelShared(dc, this, center, $"S = {PersianTextHelper.FormatNumber(area, 2, _persianDigits)} m²",
-                        Color.FromArgb(225, 2, 132, 199), Colors.White, 9.5, FontWeights.Bold);
+                    string valText = feat.Metrics.IsPolygonClosed
+                        ? $"{PersianTextHelper.FormatNumber(_settings.UseGroundArea ? feat.Metrics.GroundAreaSqMeters : feat.Metrics.PlanarAreaSqMeters, 2, _persianDigits)} m²"
+                        : $"{PersianTextHelper.FormatNumber(_settings.UseGroundArea ? feat.Metrics.GroundPerimeterMeters : feat.Metrics.PlanarPerimeterMeters, 2, _persianDigits)} m";
+                    string label = _settings.ShowFeatureOwnerNames && !string.IsNullOrWhiteSpace(feat.Name)
+                        ? $"{feat.Name} ({valText})"
+                        : (feat.Metrics.IsPolygonClosed ? $"S = {valText}" : $"L = {valText}");
+
+                    Color bgCol = _isMultiMode ? Color.FromArgb(225, (byte)(fColor.R * 0.45), (byte)(fColor.G * 0.45), (byte)(fColor.B * 0.45)) : Color.FromArgb(225, 2, 132, 199);
+                    DrawPrintLabelShared(dc, this, center, label, bgCol, Colors.White, 8.8, FontWeights.Bold);
                 }
+            }
+
+            foreach (var ov in _overlaps)
+            {
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    foreach (var poly in ov.OverlapPolygons)
+                    {
+                        if (poly.Count < 3) continue;
+                        var pts = poly.Select(p =>
+                        {
+                            var g = CoordinateConverter.UtmToLatLon(p.X, p.Y, _zone, _isNorthern);
+                            return G2S(g.Latitude, g.Longitude);
+                        }).ToList();
+                        ctx.BeginFigure(pts[0], true, true);
+                        ctx.PolyLineTo(pts.Skip(1).ToList(), true, false);
+                    }
+                }
+                geo.Freeze();
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(110, 220, 38, 38)), new Pen(Brushes.Red, 1.5), geo);
             }
 
             double pxPerMeter = 1.0 / SatelliteTileService.MetersPerPixel(cLat, zoom);

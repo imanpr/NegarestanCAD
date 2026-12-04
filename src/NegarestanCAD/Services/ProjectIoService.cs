@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -24,6 +25,7 @@ public static class ProjectIoService
 
     public static void SaveProject(string filePath, ProjectDocument project)
     {
+        project.FormatVersion = "1.4";
         project.SavedAtUtc = DateTime.UtcNow;
         string json = JsonSerializer.Serialize(project, JsonOptions);
         File.WriteAllText(filePath, json, Encoding.UTF8);
@@ -35,7 +37,38 @@ public static class ProjectIoService
         var doc = JsonSerializer.Deserialize<ProjectDocument>(json, JsonOptions)
                   ?? throw new InvalidDataException("ساختار فایل پروژه نامعتبر است.");
 
-        GeometryCalculator.ReindexAndRelabel(doc.Points);
+        if (doc.Features != null && doc.Features.Count > 0)
+        {
+            for (int i = 0; i < doc.Features.Count; i++)
+            {
+                var f = doc.Features[i];
+                if (string.IsNullOrWhiteSpace(f.Id)) f.Id = Guid.NewGuid().ToString("N");
+                if (string.IsNullOrWhiteSpace(f.Name)) f.Name = $"محدوده {i + 1}";
+                if (string.IsNullOrWhiteSpace(f.ColorHex)) f.ColorHex = SurveyFeature.PickPaletteColor(i);
+                f.Points ??= new ObservableCollection<SurveyPoint>();
+                GeometryCalculator.ReindexAndRelabel(f.Points);
+            }
+        }
+        else
+        {
+            // سازگاری کامل با پروژه‌های نسخه 1.0 تا 1.3
+            doc.Points ??= new List<SurveyPoint>();
+            GeometryCalculator.ReindexAndRelabel(doc.Points);
+            string owner = !string.IsNullOrWhiteSpace(doc.PrintSettings?.OwnerName)
+                ? doc.PrintSettings.OwnerName
+                : "محدوده 1";
+            var legacyFeature = new SurveyFeature
+            {
+                Name = owner,
+                ColorHex = SurveyFeature.PickPaletteColor(0),
+                IsVisible = true,
+                IsClosedPolygon = doc.IsClosedPolygon,
+                Points = new ObservableCollection<SurveyPoint>(doc.Points)
+            };
+            doc.Features = new List<SurveyFeature> { legacyFeature };
+            doc.ActiveFeatureId = legacyFeature.Id;
+        }
+
         return doc;
     }
 
@@ -73,7 +106,6 @@ public static class ProjectIoService
             var parts = line.Split(new[] { ',', ';', '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length < 2) continue;
 
-            // رد کردن ردیف سرستون
             if (parts[0].Contains("Label", StringComparison.OrdinalIgnoreCase) ||
                 parts[0].Contains("Easting", StringComparison.OrdinalIgnoreCase) ||
                 parts[0].Contains("نقطه", StringComparison.OrdinalIgnoreCase))
@@ -115,7 +147,6 @@ public static class ProjectIoService
     {
         using var wb = new XLWorkbook();
 
-        // شیت ۱: نقاط مختصات
         var wsPts = wb.Worksheets.Add("مختصات نقاط");
         wsPts.RightToLeft = true;
 
@@ -151,7 +182,6 @@ public static class ProjectIoService
         }
         wsPts.Columns().AdjustToContents();
 
-        // شیت ۲: اضلاع و خلاصه مساحت
         var wsSummary = wb.Worksheets.Add("اضلاع و مساحت");
         wsSummary.RightToLeft = true;
 
@@ -255,11 +285,31 @@ public static class ProjectIoService
 
     #endregion
 
-    #region Google Earth KML / KMZ
+    #region Google Earth KML / KMZ (تکی و چندمحدوده‌ای)
 
     public static void ExportKmlOrKmz(string filePath, IReadOnlyList<SurveyPoint> points, PolygonMetrics metrics, string projectTitle)
     {
-        string kmlContent = BuildKmlString(points, metrics, projectTitle);
+        var single = new SurveyFeature
+        {
+            Name = string.IsNullOrWhiteSpace(projectTitle) ? "محدوده 1" : projectTitle,
+            ColorHex = "#38BDF8",
+            IsVisible = true,
+            IsClosedPolygon = metrics.IsPolygonClosed,
+            Points = new ObservableCollection<SurveyPoint>(points),
+            Metrics = metrics
+        };
+        ExportFeaturesKmlOrKmz(filePath, new[] { single }, projectTitle, useGroundMeasurements: true, activeZone: 41, activeNorthern: true);
+    }
+
+    public static void ExportFeaturesKmlOrKmz(
+        string filePath,
+        IReadOnlyList<SurveyFeature> features,
+        string projectTitle,
+        bool useGroundMeasurements,
+        int activeZone,
+        bool activeNorthern)
+    {
+        string kmlContent = BuildMultiFeatureKmlString(features, projectTitle, useGroundMeasurements, activeZone, activeNorthern);
         string ext = Path.GetExtension(filePath).ToLowerInvariant();
 
         if (ext == ".kmz")
@@ -277,55 +327,107 @@ public static class ProjectIoService
         }
     }
 
-    private static string BuildKmlString(IReadOnlyList<SurveyPoint> points, PolygonMetrics metrics, string projectTitle)
+    private static string HexToKmlColor(string hex, byte alpha)
+    {
+        try
+        {
+            string h = (hex ?? "#38BDF8").TrimStart('#');
+            if (h.Length == 6)
+            {
+                byte r = Convert.ToByte(h[..2], 16);
+                byte g = Convert.ToByte(h.Substring(2, 2), 16);
+                byte b = Convert.ToByte(h.Substring(4, 2), 16);
+                return $"{alpha:x2}{b:x2}{g:x2}{r:x2}";
+            }
+        }
+        catch { }
+        return $"{alpha:x2}f8bd38";
+    }
+
+    private static string BuildMultiFeatureKmlString(
+        IReadOnlyList<SurveyFeature> features,
+        string projectTitle,
+        bool useGroundMeasurements,
+        int activeZone,
+        bool activeNorthern)
     {
         XNamespace ns = "http://www.opengis.net/kml/2.2";
         var docElem = new XElement(ns + "Document",
-            new XElement(ns + "name", string.IsNullOrWhiteSpace(projectTitle) ? "NegarestanCAD Parcel" : projectTitle),
-            new XElement(ns + "Style", new XAttribute("id", "parcelStyle"),
+            new XElement(ns + "name", string.IsNullOrWhiteSpace(projectTitle) ? "NegarestanCAD Project" : projectTitle));
+
+        var visible = features.Where(f => f.IsVisible && f.Points.Count > 0).ToList();
+        for (int i = 0; i < visible.Count; i++)
+        {
+            var feat = visible[i];
+            string styleId = $"featStyle_{i}";
+            docElem.Add(new XElement(ns + "Style", new XAttribute("id", styleId),
                 new XElement(ns + "LineStyle",
-                    new XElement(ns + "color", "ff0055ff"),
+                    new XElement(ns + "color", HexToKmlColor(feat.ColorHex, 0xFF)),
                     new XElement(ns + "width", "3")),
                 new XElement(ns + "PolyStyle",
-                    new XElement(ns + "color", "4400aaff"))));
+                    new XElement(ns + "color", HexToKmlColor(feat.ColorHex, 0x55)))));
 
-        // Placemark برای هر گوشه
-        foreach (var p in points)
-        {
-            docElem.Add(new XElement(ns + "Placemark",
-                new XElement(ns + "name", p.Label),
-                new XElement(ns + "description",
-                    $"UTM ({p.ZoneDisplay}): X={p.Easting:F3}, Y={p.Northing:F3}\nLat={p.Latitude:F7}, Lon={p.Longitude:F7}"),
-                new XElement(ns + "Point",
-                    new XElement(ns + "coordinates",
-                        string.Format(CultureInfo.InvariantCulture, "{0:F8},{1:F8},0", p.Longitude, p.Latitude)))));
-        }
+            var folder = new XElement(ns + "Folder",
+                new XElement(ns + "name", feat.Name));
 
-        // چندضلعی محدوده
-        if (metrics.IsPolygonClosed && points.Count >= 3)
-        {
-            var coordList = points
-                .Concat(new[] { points[0] })
-                .Select(p => string.Format(CultureInfo.InvariantCulture, "{0:F8},{1:F8},0", p.Longitude, p.Latitude));
+            foreach (var p in feat.Points)
+            {
+                folder.Add(new XElement(ns + "Placemark",
+                    new XElement(ns + "name", $"{feat.Name} - {p.Label}"),
+                    new XElement(ns + "description",
+                        $"UTM ({p.ZoneDisplay}): X={p.Easting:F3}, Y={p.Northing:F3}\nLat={p.Latitude:F7}, Lon={p.Longitude:F7}"),
+                    new XElement(ns + "Point",
+                        new XElement(ns + "coordinates",
+                            string.Format(CultureInfo.InvariantCulture, "{0:F8},{1:F8},0", p.Longitude, p.Latitude)))));
+            }
 
-            docElem.Add(new XElement(ns + "Placemark",
-                new XElement(ns + "name", $"{projectTitle} - مساحت {metrics.GroundAreaSqMeters:N2} مترمربع"),
-                new XElement(ns + "styleUrl", "#parcelStyle"),
-                new XElement(ns + "Polygon",
-                    new XElement(ns + "outerBoundaryIs",
-                        new XElement(ns + "LinearRing",
-                            new XElement(ns + "coordinates", string.Join(" ", coordList)))))));
-        }
-        else if (points.Count >= 2)
-        {
-            var coordList = points
-                .Select(p => string.Format(CultureInfo.InvariantCulture, "{0:F8},{1:F8},0", p.Longitude, p.Latitude));
+            if (feat.Metrics.IsPolygonClosed && feat.Points.Count >= 3)
+            {
+                double area = useGroundMeasurements ? feat.Metrics.GroundAreaSqMeters : feat.Metrics.PlanarAreaSqMeters;
+                var coordList = feat.Points
+                    .Concat(new[] { feat.Points[0] })
+                    .Select(p => string.Format(CultureInfo.InvariantCulture, "{0:F8},{1:F8},0", p.Longitude, p.Latitude));
 
-            docElem.Add(new XElement(ns + "Placemark",
-                new XElement(ns + "name", $"{projectTitle} - طول مسیر {metrics.GroundPerimeterMeters:N2} متر"),
-                new XElement(ns + "styleUrl", "#parcelStyle"),
-                new XElement(ns + "LineString",
-                    new XElement(ns + "coordinates", string.Join(" ", coordList)))));
+                folder.Add(new XElement(ns + "Placemark",
+                    new XElement(ns + "name", $"{feat.Name} — مساحت {area:N2} مترمربع"),
+                    new XElement(ns + "styleUrl", $"#{styleId}"),
+                    new XElement(ns + "Polygon",
+                        new XElement(ns + "outerBoundaryIs",
+                            new XElement(ns + "LinearRing",
+                                new XElement(ns + "coordinates", string.Join(" ", coordList)))))));
+            }
+            else if (feat.Points.Count >= 2)
+            {
+                double len = useGroundMeasurements ? feat.Metrics.GroundPerimeterMeters : feat.Metrics.PlanarPerimeterMeters;
+                var coordList = feat.Points
+                    .Select(p => string.Format(CultureInfo.InvariantCulture, "{0:F8},{1:F8},0", p.Longitude, p.Latitude));
+
+                folder.Add(new XElement(ns + "Placemark",
+                    new XElement(ns + "name", $"{feat.Name} — طول مسیر {len:N2} متر"),
+                    new XElement(ns + "styleUrl", $"#{styleId}"),
+                    new XElement(ns + "LineString",
+                        new XElement(ns + "coordinates", string.Join(" ", coordList)))));
+            }
+
+            if (feat.OffsetPolygon.Count >= 3)
+            {
+                var offCoords = feat.OffsetPolygon
+                    .Concat(new[] { feat.OffsetPolygon[0] })
+                    .Select(wp =>
+                    {
+                        var g = CoordinateConverter.UtmToLatLon(wp.X, wp.Y, activeZone, activeNorthern);
+                        return string.Format(CultureInfo.InvariantCulture, "{0:F8},{1:F8},0", g.Longitude, g.Latitude);
+                    });
+                folder.Add(new XElement(ns + "Placemark",
+                    new XElement(ns + "name", $"{feat.Name} — حریم/عقب‌نشینی ({feat.OffsetMeters:0.##}m)"),
+                    new XElement(ns + "styleUrl", $"#{styleId}"),
+                    new XElement(ns + "Polygon",
+                        new XElement(ns + "outerBoundaryIs",
+                            new XElement(ns + "LinearRing",
+                                new XElement(ns + "coordinates", string.Join(" ", offCoords)))))));
+            }
+
+            docElem.Add(folder);
         }
 
         var kml = new XDocument(new XDeclaration("1.0", "UTF-8", null),
@@ -337,7 +439,6 @@ public static class ProjectIoService
 
     private static SurveyPoint CreatePointFromAutoDetect(double v1, double v2, int zone, bool isNorth, string? label)
     {
-        // تشخیص هوشمند: اگر هر دو مقدار در محدوده طول/عرض جغرافیایی باشند (|v1|<=90 و |v2|<=180)
         if (Math.Abs(v1) <= 90.0 && Math.Abs(v2) <= 180.0 && (Math.Abs(v1) < 1000 && Math.Abs(v2) < 1000))
         {
             var utm = CoordinateConverter.LatLonToUtm(v1, v2, zone);

@@ -8,8 +8,8 @@ using NegarestanCAD.Services;
 namespace NegarestanCAD.Controls;
 
 /// <summary>
-/// کنترل بومی و فوق‌سریع نقشه ماهواره‌ای زمین با زوم پیوسته، همگام‌سازی زنده دوطرفه با بوم CAD،
-/// نمایش و درگ مستقیم نقاط محدوده، ثبت نقطه با کلیک، خط‌کش و زاویه‌سنج
+/// کنترل بومی و فوق‌سریع نقشه ماهواره‌ای زمین با پشتیبانی از چند محدوده همزمان، نام مالک،
+/// حریم/عقب‌نشینی (Offset)، نمایش تداخل املاک، خط‌کش چندنقطه‌ای و زاویه‌سنج
 /// </summary>
 public class SatelliteMapControl : FrameworkElement
 {
@@ -17,8 +17,9 @@ public class SatelliteMapControl : FrameworkElement
     private double _centerLon = 61.18867633933179;
     private double _zoom = 16.0;
 
-    private IReadOnlyList<SurveyPoint> _points = Array.Empty<SurveyPoint>();
-    private PolygonMetrics _metrics = new();
+    private IReadOnlyList<SurveyFeature> _features = Array.Empty<SurveyFeature>();
+    private string? _activeFeatureId;
+    private IReadOnlyList<FeatureOverlapInfo> _overlaps = Array.Empty<FeatureOverlapInfo>();
     private readonly List<GeoCoordinate> _measurePoints = new();
 
     private bool _isPanning;
@@ -42,12 +43,13 @@ public class SatelliteMapControl : FrameworkElement
     public double CenterLon => _centerLon;
     public double Zoom => _zoom;
 
-    /// <summary>هنگام حرکت یا زوم توسط کاربر، مرکز (Lat, Lon) و مقیاس (متر بر پیکسل) را برای همگام‌سازی به CAD اعلام می‌کند</summary>
     public event Action<double, double, double>? ViewportChanged;
     public event Action<double, double>? CursorGeoMoved;
     public event Action<double, double>? PointClickedToAdd;
+    public event Action? PointDragStarted;
     public event Action<int, double, double>? PointDragged;
     public event Action<string>? MeasurementUpdated;
+    public event Action<string>? FeatureSelectedByClick;
 
     public SatelliteMapControl()
     {
@@ -57,10 +59,17 @@ public class SatelliteMapControl : FrameworkElement
         Cursor = Cursors.Cross;
     }
 
-    public void SetSurveyData(IReadOnlyList<SurveyPoint> points, PolygonMetrics metrics)
+    private SurveyFeature? ActiveFeature =>
+        _features.FirstOrDefault(f => f.Id == _activeFeatureId) ?? _features.FirstOrDefault();
+
+    public void SetSurveyFeatures(
+        IReadOnlyList<SurveyFeature> features,
+        string? activeFeatureId,
+        IReadOnlyList<FeatureOverlapInfo>? overlaps = null)
     {
-        _points = points;
-        _metrics = metrics;
+        _features = features ?? Array.Empty<SurveyFeature>();
+        _activeFeatureId = activeFeatureId;
+        _overlaps = overlaps ?? Array.Empty<FeatureOverlapInfo>();
         InvalidateVisual();
     }
 
@@ -89,14 +98,31 @@ public class SatelliteMapControl : FrameworkElement
         SetView(lat, lon, targetZoom, raiseEvent);
     }
 
-    public void ZoomToSurveyPoints(bool raiseEvent = true)
+    public void ZoomToFeature(SurveyFeature? feature, bool raiseEvent = true)
     {
-        if (_points.Count == 0) return;
+        if (feature == null || feature.Points.Count == 0)
+        {
+            ZoomToAllVisibleFeatures(raiseEvent);
+            return;
+        }
+        ZoomToPointsList(feature.Points, raiseEvent);
+    }
 
-        double minLat = _points.Min(p => p.Latitude);
-        double maxLat = _points.Max(p => p.Latitude);
-        double minLon = _points.Min(p => p.Longitude);
-        double maxLon = _points.Max(p => p.Longitude);
+    public void ZoomToAllVisibleFeatures(bool raiseEvent = true)
+    {
+        var allPts = _features.Where(f => f.IsVisible).SelectMany(f => f.Points).ToList();
+        if (allPts.Count == 0) return;
+        ZoomToPointsList(allPts, raiseEvent);
+    }
+
+    private void ZoomToPointsList(IReadOnlyList<SurveyPoint> pts, bool raiseEvent)
+    {
+        if (pts.Count == 0) return;
+
+        double minLat = pts.Min(p => p.Latitude);
+        double maxLat = pts.Max(p => p.Latitude);
+        double minLon = pts.Min(p => p.Longitude);
+        double maxLon = pts.Max(p => p.Longitude);
 
         double cLat = (minLat + maxLat) * 0.5;
         double cLon = (minLon + maxLon) * 0.5;
@@ -110,7 +136,6 @@ public class SatelliteMapControl : FrameworkElement
             return;
         }
 
-        // محاسبه زوم مناسب برای جا شدن کامل محدوده
         double latSpanMeters = Math.Max(20.0, (maxLat - minLat) * 111320.0);
         double lonSpanMeters = Math.Max(20.0, (maxLon - minLon) * 111320.0 * Math.Cos(cLat * Math.PI / 180.0));
         double mpp = Math.Max(lonSpanMeters / (w * 0.78), latSpanMeters / (h * 0.78));
@@ -153,7 +178,6 @@ public class SatelliteMapControl : FrameworkElement
         double deltaZoom = e.Delta > 0 ? 0.35 : -0.35;
         _zoom = Math.Clamp(_zoom + deltaZoom, 2.0, maxZ + 0.8);
 
-        // ثابت نگه داشتن نقطه زیر مکان‌نما هنگام زوم
         double w = ActualWidth > 1 ? ActualWidth : 600;
         double h = ActualHeight > 1 ? ActualHeight : 500;
         var (gpx, gpy) = SatelliteTileService.LatLonToWorldPixels(geoBefore.Latitude, geoBefore.Longitude, _zoom);
@@ -174,13 +198,13 @@ public class SatelliteMapControl : FrameworkElement
         Focus();
         Point pos = e.GetPosition(this);
 
-        // بررسی کلیک روی نقاط محدوده برای درگ کردن روی نقشه ماهواره‌ای
         if (e.ChangedButton == MouseButton.Left &&
             (ToolMode == CanvasToolMode.Pan || ToolMode == CanvasToolMode.AddPoint))
         {
-            int hitIdx = FindSurveyPointAt(pos, 14.0);
+            int hitIdx = FindActiveFeaturePointAt(pos, 14.0);
             if (hitIdx >= 0)
             {
+                PointDragStarted?.Invoke();
                 _draggingPointIndex = hitIdx;
                 SelectedPointIndex = hitIdx;
                 CaptureMouse();
@@ -191,9 +215,26 @@ public class SatelliteMapControl : FrameworkElement
             }
         }
 
+        // دبل‌کلیک روی محدوده غیرفعال برای انتخاب آن
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 && ToolMode == CanvasToolMode.Pan)
+        {
+            var g = ScreenToGeo(pos);
+            var utm = CoordinateConverter.LatLonToUtm(g.Latitude, g.Longitude, ActiveUtmZone);
+            foreach (var f in _features)
+            {
+                if (!f.IsVisible || f.Id == _activeFeatureId || !f.IsClosedPolygon || f.Points.Count < 3) continue;
+                if (GeometryAnalysisService.PointInPolygon(utm.Easting, utm.Northing, f.Points))
+                {
+                    FeatureSelectedByClick?.Invoke(f.Id);
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+
         if (e.ChangedButton == MouseButton.Middle ||
             e.ChangedButton == MouseButton.Right ||
-            (e.ChangedButton == MouseButton.Left && ToolMode == CanvasToolMode.Pan))
+            (e.ChangedButton == MouseButton.Left && (ToolMode == CanvasToolMode.Pan || ToolMode == CanvasToolMode.PickPolyline)))
         {
             _isPanning = true;
             _lastMouseScreen = pos;
@@ -263,7 +304,7 @@ public class SatelliteMapControl : FrameworkElement
             return;
         }
 
-        Cursor = (ToolMode == CanvasToolMode.Pan || ToolMode == CanvasToolMode.AddPoint) && FindSurveyPointAt(pos, 14.0) >= 0
+        Cursor = (ToolMode == CanvasToolMode.Pan || ToolMode == CanvasToolMode.AddPoint) && FindActiveFeaturePointAt(pos, 14.0) >= 0
             ? Cursors.SizeAll
             : Cursors.Cross;
 
@@ -299,13 +340,16 @@ public class SatelliteMapControl : FrameworkElement
         InvalidateVisual();
     }
 
-    private int FindSurveyPointAt(Point screenPos, double hitRadiusPx)
+    private int FindActiveFeaturePointAt(Point screenPos, double hitRadiusPx)
     {
+        var active = ActiveFeature;
+        if (active == null || !active.IsVisible) return -1;
+
         double bestDistSq = hitRadiusPx * hitRadiusPx;
         int bestIdx = -1;
-        for (int i = 0; i < _points.Count; i++)
+        for (int i = 0; i < active.Points.Count; i++)
         {
-            Point sp = GeoToScreen(_points[i].Latitude, _points[i].Longitude);
+            Point sp = GeoToScreen(active.Points[i].Latitude, active.Points[i].Longitude);
             double d2 = (sp.X - screenPos.X) * (sp.X - screenPos.X) + (sp.Y - screenPos.Y) * (sp.Y - screenPos.Y);
             if (d2 < bestDistSq)
             {
@@ -320,7 +364,10 @@ public class SatelliteMapControl : FrameworkElement
     {
         if (ToolMode == CanvasToolMode.Ruler && _measurePoints.Count >= 2)
         {
-            double totalDist = 0, lastDist = 0, lastAz = 0;
+            double totalDist = 0;
+            double lastDist = 0;
+            double lastAz = 0;
+
             for (int i = 0; i < _measurePoints.Count - 1; i++)
             {
                 var u1 = CoordinateConverter.LatLonToUtm(_measurePoints[i].Latitude, _measurePoints[i].Longitude, ActiveUtmZone);
@@ -332,8 +379,9 @@ public class SatelliteMapControl : FrameworkElement
                 lastAz = Math.Atan2(dx, dy) * 180.0 / Math.PI;
                 if (lastAz < 0) lastAz += 360.0;
             }
+
             MeasurementUpdated?.Invoke(
-                $"خط‌کش ماهواره ({_measurePoints.Count} نقطه): مجموع = {PersianTextHelper.FormatNumber(totalDist, 2, UsePersianDigits)} متر | آخرین ضلع = {PersianTextHelper.FormatNumber(lastDist, 2, UsePersianDigits)} متر | آزیموت = {PersianTextHelper.FormatPlainNumber(lastAz, 1, UsePersianDigits)}°  (Esc = پاک‌سازی)");
+                $"خط‌کش چندنقطه‌ای ماهواره ({_measurePoints.Count} نقطه): مجموع = {PersianTextHelper.FormatNumber(totalDist, 2, UsePersianDigits)} متر | آخرین ضلع = {PersianTextHelper.FormatNumber(lastDist, 2, UsePersianDigits)} متر | آزیموت = {PersianTextHelper.FormatPlainNumber(lastAz, 1, UsePersianDigits)}°  (Esc = پاک‌سازی)");
         }
         else if (ToolMode == CanvasToolMode.AngleMeasure && _measurePoints.Count == 3)
         {
@@ -371,10 +419,8 @@ public class SatelliteMapControl : FrameworkElement
         double h = ActualHeight;
         if (w <= 0 || h <= 0) return;
 
-        // 1. پس‌زمینه تیره هنگام بارگذاری تایل‌ها
         dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(15, 23, 42)), null, new Rect(0, 0, w, h));
 
-        // 2. رندر تایل‌های نقشه ماهواره‌ای با زوم پیوسته (Fractional Zoom)
         int maxZ = SatelliteTileService.GetMaxZoom(Provider);
         int tileZ = Math.Clamp((int)Math.Floor(_zoom), 2, maxZ);
         double zoomScale = Math.Pow(2.0, _zoom - tileZ);
@@ -410,10 +456,9 @@ public class SatelliteMapControl : FrameworkElement
                 }
                 else
                 {
-                    // Fallback نرم از تایل والد در حین دانلود
                     if (tileZ > 2)
                     {
-                        var parentBmp = SatelliteTileService.TryGetTile(Provider, tileZ - 1, wrappedX / 2, ty / 2);
+                        var parentBmp = SatelliteTileService.TryGetTile(Provider, tileZ - 1, wrappedX / 2, ty / 2, RequestTileRepaint);
                         if (parentBmp != null)
                         {
                             double qx = (wrappedX % 2) * 128.0;
@@ -434,13 +479,9 @@ public class SatelliteMapControl : FrameworkElement
             }
         }
 
-        // 3. رندر محدوده و نقاط UTM روی نقشه ماهواره‌ای
-        RenderSurveyOverlay(dc);
-
-        // 4. خط‌کش و زاویه‌سنج
+        RenderAllSurveyOverlays(dc);
         RenderMeasureOverlay(dc);
 
-        // 5. برچسب منبع و سطح زوم در گوشه پایین-راست
         string info = $"{SatelliteTileService.GetAttributionText(Provider)}  |  Zoom {_zoom:F1}";
         var ft = CreateFormattedText(info, 10, Color.FromRgb(226, 232, 240), FontWeights.Normal);
         var infoRect = new Rect(w - ft.Width - 18, h - ft.Height - 10, ft.Width + 12, ft.Height + 6);
@@ -448,69 +489,156 @@ public class SatelliteMapControl : FrameworkElement
         dc.DrawText(ft, new Point(infoRect.X + 6, infoRect.Y + 3));
     }
 
-    private void RenderSurveyOverlay(DrawingContext dc)
+    private void RenderAllSurveyOverlays(DrawingContext dc)
     {
-        if (_points.Count == 0) return;
+        if (_features.Count == 0) return;
 
-        var screenPts = _points.Select(p => GeoToScreen(p.Latitude, p.Longitude)).ToList();
+        var ordered = _features
+            .Where(f => f.IsVisible && f.Points.Count > 0)
+            .OrderBy(f => f.Id == _activeFeatureId ? 1 : 0)
+            .ToList();
 
-        if (screenPts.Count >= 2)
+        foreach (var feat in ordered)
         {
-            var geo = new StreamGeometry();
-            using (var ctx = geo.Open())
+            bool isActive = feat.Id == _activeFeatureId;
+            Color featColor = ParseHexColor(feat.ColorHex, Color.FromRgb(250, 204, 21));
+            var metrics = feat.Metrics;
+
+            // حریم / عقب‌نشینی
+            if (feat.OffsetPolygon.Count >= 3)
             {
-                ctx.BeginFigure(screenPts[0], isFilled: _metrics.IsPolygonClosed, isClosed: _metrics.IsPolygonClosed);
-                ctx.PolyLineTo(screenPts.Skip(1).ToList(), true, true);
+                var offPts = feat.OffsetPolygon.Select(wp =>
+                {
+                    var g = CoordinateConverter.UtmToLatLon(wp.X, wp.Y, ActiveUtmZone, ActiveIsNorthern);
+                    return GeoToScreen(g.Latitude, g.Longitude);
+                }).ToList();
+
+                var offGeo = new StreamGeometry();
+                using (var ctx = offGeo.Open())
+                {
+                    ctx.BeginFigure(offPts[0], isFilled: true, isClosed: true);
+                    ctx.PolyLineTo(offPts.Skip(1).ToList(), true, true);
+                }
+                offGeo.Freeze();
+
+                Color offColor = feat.OffsetMeters >= 0 ? Color.FromRgb(251, 146, 60) : Color.FromRgb(236, 72, 153);
+                var offPen = new Pen(new SolidColorBrush(offColor), isActive ? 2.0 : 1.4) { DashStyle = DashStyles.Dash };
+                offPen.Freeze();
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(35, offColor.R, offColor.G, offColor.B)), offPen, offGeo);
             }
-            geo.Freeze();
 
-            Brush? fill = _metrics.IsPolygonClosed
-                ? new SolidColorBrush(_metrics.HasSelfIntersection
-                    ? Color.FromArgb(55, 239, 68, 68)
-                    : Color.FromArgb(48, 14, 165, 233))
-                : null;
-            var stroke = _metrics.HasSelfIntersection
-                ? Color.FromRgb(248, 113, 113)
-                : Color.FromRgb(250, 204, 21);
-            var pen = new Pen(new SolidColorBrush(stroke), 2.6);
-            pen.Freeze();
+            var screenPts = feat.Points.Select(p => GeoToScreen(p.Latitude, p.Longitude)).ToList();
 
-            dc.DrawGeometry(fill, pen, geo);
-        }
-
-        if (ShowEdgeDistances && _metrics.Edges.Count > 0)
-        {
-            foreach (var edge in _metrics.Edges)
+            if (screenPts.Count >= 2)
             {
-                var midGeo = CoordinateConverter.UtmToLatLon(edge.MidX, edge.MidY, ActiveUtmZone, ActiveIsNorthern);
-                Point mid = GeoToScreen(midGeo.Latitude, midGeo.Longitude);
-                double len = UseGroundMeasurements ? edge.GroundLengthMeters : edge.PlanarLengthMeters;
-                DrawBadge(dc, mid, $"{PersianTextHelper.FormatNumber(len, 2, UsePersianDigits)} m",
-                    Color.FromArgb(220, 15, 23, 42), Color.FromRgb(250, 204, 21), 11);
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    ctx.BeginFigure(screenPts[0], isFilled: metrics.IsPolygonClosed, isClosed: metrics.IsPolygonClosed);
+                    ctx.PolyLineTo(screenPts.Skip(1).ToList(), true, true);
+                }
+                geo.Freeze();
+
+                Color stroke = metrics.HasSelfIntersection ? Color.FromRgb(248, 113, 113) : featColor;
+                Brush? fill = metrics.IsPolygonClosed
+                    ? new SolidColorBrush(Color.FromArgb(isActive ? (byte)55 : (byte)35, stroke.R, stroke.G, stroke.B))
+                    : null;
+                var pen = new Pen(new SolidColorBrush(stroke), isActive ? 2.8 : 2.0);
+                pen.Freeze();
+                dc.DrawGeometry(fill, pen, geo);
+            }
+
+            if (isActive && ShowEdgeDistances && metrics.Edges.Count > 0)
+            {
+                foreach (var edge in metrics.Edges)
+                {
+                    var midGeo = CoordinateConverter.UtmToLatLon(edge.MidX, edge.MidY, ActiveUtmZone, ActiveIsNorthern);
+                    Point mid = GeoToScreen(midGeo.Latitude, midGeo.Longitude);
+                    double len = UseGroundMeasurements ? edge.GroundLengthMeters : edge.PlanarLengthMeters;
+                    DrawBadge(dc, mid, $"{PersianTextHelper.FormatNumber(len, 2, UsePersianDigits)} m",
+                        Color.FromArgb(220, 15, 23, 42), Color.FromRgb(250, 204, 21), 11);
+                }
+            }
+
+            // نام مالک و مساحت/طول در مرکز هر محدوده
+            if (feat.Points.Count >= 2)
+            {
+                var cGeo = CoordinateConverter.UtmToLatLon(metrics.CentroidX, metrics.CentroidY, ActiveUtmZone, ActiveIsNorthern);
+                Point center = GeoToScreen(cGeo.Latitude, cGeo.Longitude);
+                string badgeText = metrics.IsPolygonClosed
+                    ? $"{feat.Name} | {PersianTextHelper.FormatNumber(UseGroundMeasurements ? metrics.GroundAreaSqMeters : metrics.PlanarAreaSqMeters, 2, UsePersianDigits)} m²"
+                    : $"{feat.Name} | {PersianTextHelper.FormatNumber(UseGroundMeasurements ? metrics.GroundPerimeterMeters : metrics.PlanarPerimeterMeters, 2, UsePersianDigits)} m";
+                Color badgeBg = Color.FromArgb(isActive ? (byte)235 : (byte)205, (byte)(featColor.R * 0.42), (byte)(featColor.G * 0.42), (byte)(featColor.B * 0.42));
+                DrawBadge(dc, center, badgeText, badgeBg, Colors.White, isActive ? 12.0 : 10.5, FontWeights.Bold, featColor);
+            }
+
+            for (int i = 0; i < feat.Points.Count; i++)
+            {
+                Point sp = screenPts[i];
+                if (isActive)
+                {
+                    bool isSelected = i == SelectedPointIndex;
+                    double r = isSelected ? 7.5 : 5.5;
+                    dc.DrawEllipse(isSelected ? Brushes.OrangeRed : new SolidColorBrush(Color.FromRgb(244, 63, 94)),
+                        new Pen(Brushes.White, 2.0), sp, r, r);
+
+                    DrawBadge(dc, new Point(sp.X + 16, sp.Y - 16), feat.Points[i].Label,
+                        isSelected ? Color.FromRgb(234, 88, 12) : Color.FromRgb(15, 23, 42),
+                        Colors.White, 12, FontWeights.Bold);
+                }
+                else
+                {
+                    dc.DrawEllipse(new SolidColorBrush(featColor), new Pen(Brushes.White, 1.2), sp, 3.8, 3.8);
+                }
             }
         }
 
-        if (_metrics.IsPolygonClosed)
+        // نواحی تداخل املاک
+        if (_overlaps.Count > 0)
         {
-            var cGeo = CoordinateConverter.UtmToLatLon(_metrics.CentroidX, _metrics.CentroidY, ActiveUtmZone, ActiveIsNorthern);
-            Point center = GeoToScreen(cGeo.Latitude, cGeo.Longitude);
-            double area = UseGroundMeasurements ? _metrics.GroundAreaSqMeters : _metrics.PlanarAreaSqMeters;
-            DrawBadge(dc, center, $"مساحت: {PersianTextHelper.FormatNumber(area, 2, UsePersianDigits)} m²",
-                Color.FromArgb(230, 2, 132, 199), Colors.White, 12.5, FontWeights.Bold);
-        }
+            var redPen = new Pen(new SolidColorBrush(Color.FromRgb(239, 68, 68)), 2.2);
+            redPen.Freeze();
+            var redFill = new SolidColorBrush(Color.FromArgb(110, 220, 38, 38));
+            redFill.Freeze();
 
-        for (int i = 0; i < _points.Count; i++)
+            foreach (var ov in _overlaps)
+            {
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    foreach (var poly in ov.OverlapPolygons)
+                    {
+                        if (poly.Count < 3) continue;
+                        var pts = poly.Select(p =>
+                        {
+                            var g = CoordinateConverter.UtmToLatLon(p.X, p.Y, ActiveUtmZone, ActiveIsNorthern);
+                            return GeoToScreen(g.Latitude, g.Longitude);
+                        }).ToList();
+                        ctx.BeginFigure(pts[0], isFilled: true, isClosed: true);
+                        ctx.PolyLineTo(pts.Skip(1).ToList(), true, false);
+                    }
+                }
+                geo.Freeze();
+                dc.DrawGeometry(redFill, redPen, geo);
+
+                var cg = CoordinateConverter.UtmToLatLon(ov.CentroidX, ov.CentroidY, ActiveUtmZone, ActiveIsNorthern);
+                Point ovCenter = GeoToScreen(cg.Latitude, cg.Longitude);
+                DrawBadge(dc, ovCenter,
+                    $"⚠️ تداخل: {PersianTextHelper.FormatNumber(ov.OverlapAreaSqMeters, 2, UsePersianDigits)} m²",
+                    Color.FromArgb(240, 153, 27, 27), Colors.White, 10.5, FontWeights.Bold, Color.FromRgb(252, 165, 165));
+            }
+        }
+    }
+
+    private static Color ParseHexColor(string? hex, Color fallback)
+    {
+        try
         {
-            Point sp = screenPts[i];
-            bool isSelected = i == SelectedPointIndex;
-            double r = isSelected ? 7.5 : 5.5;
-            dc.DrawEllipse(isSelected ? Brushes.OrangeRed : new SolidColorBrush(Color.FromRgb(244, 63, 94)),
-                new Pen(Brushes.White, 2.0), sp, r, r);
-
-            DrawBadge(dc, new Point(sp.X + 16, sp.Y - 16), _points[i].Label,
-                isSelected ? Color.FromRgb(234, 88, 12) : Color.FromRgb(15, 23, 42),
-                Colors.White, 12, FontWeights.Bold);
+            if (!string.IsNullOrWhiteSpace(hex))
+                return (Color)ColorConverter.ConvertFromString(hex);
         }
+        catch { }
+        return fallback;
     }
 
     private void RenderMeasureOverlay(DrawingContext dc)
@@ -544,13 +672,14 @@ public class SatelliteMapControl : FrameworkElement
             dc.DrawEllipse(Brushes.LimeGreen, new Pen(Brushes.White, 1.5), sp, 4.5, 4.5);
     }
 
-    private void DrawBadge(DrawingContext dc, Point center, string text, Color bg, Color fg, double fontSize, FontWeight? weight = null)
+    private void DrawBadge(DrawingContext dc, Point center, string text, Color bg, Color fg, double fontSize, FontWeight? weight = null, Color? borderColor = null)
     {
         var ft = CreateFormattedText(text, fontSize, fg, weight ?? FontWeights.SemiBold);
         double padX = 6, padY = 2.5;
         var rect = new Rect(center.X - ft.Width * 0.5 - padX, center.Y - ft.Height * 0.5 - padY,
                             ft.Width + padX * 2, ft.Height + padY * 2);
-        dc.DrawRoundedRectangle(new SolidColorBrush(bg), new Pen(new SolidColorBrush(Color.FromArgb(110, 255, 255, 255)), 0.8), rect, 4, 4);
+        var bCol = borderColor ?? Color.FromArgb(110, 255, 255, 255);
+        dc.DrawRoundedRectangle(new SolidColorBrush(bg), new Pen(new SolidColorBrush(bCol), 0.9), rect, 4, 4);
         dc.DrawText(ft, new Point(rect.X + padX, rect.Y + padY));
     }
 

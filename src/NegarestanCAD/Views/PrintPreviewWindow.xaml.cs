@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using Microsoft.Win32;
 using NegarestanCAD.Models;
 using NegarestanCAD.Services;
@@ -9,8 +10,9 @@ namespace NegarestanCAD.Views;
 public partial class PrintPreviewWindow : Window
 {
     private readonly CadRenderModel? _cadModel;
-    private readonly IReadOnlyList<SurveyPoint> _points;
-    private readonly PolygonMetrics _metrics;
+    private readonly IReadOnlyList<SurveyFeature> _allFeatures;
+    private readonly IReadOnlyList<FeatureOverlapInfo> _overlaps;
+    private readonly string? _initialActiveFeatureId;
     private readonly PrintSettings _settings;
     private readonly bool _persianDigits;
     private readonly int _activeZone;
@@ -21,8 +23,9 @@ public partial class PrintPreviewWindow : Window
 
     public PrintPreviewWindow(
         CadRenderModel? cadModel,
-        IReadOnlyList<SurveyPoint> points,
-        PolygonMetrics metrics,
+        IReadOnlyList<SurveyFeature> allFeatures,
+        string? activeFeatureId,
+        IReadOnlyList<FeatureOverlapInfo> overlaps,
         PrintSettings settings,
         bool persianDigits,
         int activeZone = 41,
@@ -33,8 +36,9 @@ public partial class PrintPreviewWindow : Window
         InitializeComponent();
 
         _cadModel = cadModel;
-        _points = points;
-        _metrics = metrics;
+        _allFeatures = allFeatures;
+        _initialActiveFeatureId = activeFeatureId;
+        _overlaps = overlaps;
         _settings = settings;
         _persianDigits = persianDigits;
         _activeZone = activeZone;
@@ -42,12 +46,82 @@ public partial class PrintPreviewWindow : Window
         _fallbackLat = fallbackLat;
         _fallbackLon = fallbackLon;
 
-        // اگر فایل CAD لود نشده باشد و هنوز حالت چاپ تغییر نکرده، پیش‌فرض روی نقشه ماهواره‌ای باشد
         if (_cadModel == null && _settings.MapMode == PrintMapMode.CadOnly)
             _settings.MapMode = PrintMapMode.SatelliteOnly;
 
+        PopulateFeatureScopeCombo();
         LoadSettingsToUi();
         _isInitializing = false;
+        RefreshPreview();
+    }
+
+    private void PopulateFeatureScopeCombo()
+    {
+        CmbPrintFeatureScope.Items.Clear();
+        int visibleCount = _allFeatures.Count(f => f.IsVisible && f.Points.Count > 0);
+        CmbPrintFeatureScope.Items.Add(new ComboBoxItem
+        {
+            Content = $"همه محدوده‌های روشن ({visibleCount} مورد — مقایسه املاک)",
+            Tag = "__ALL__"
+        });
+
+        int selectIdx = 0;
+        for (int i = 0; i < _allFeatures.Count; i++)
+        {
+            var f = _allFeatures[i];
+            CmbPrintFeatureScope.Items.Add(new ComboBoxItem
+            {
+                Content = $"فقط: {f.Name} ({f.Points.Count} نقطه)",
+                Tag = f.Id
+            });
+            if (f.Id == _initialActiveFeatureId)
+                selectIdx = i + 1;
+        }
+
+        if (_settings.PrintAllVisibleFeatures && visibleCount > 1)
+            CmbPrintFeatureScope.SelectedIndex = 0;
+        else
+            CmbPrintFeatureScope.SelectedIndex = Math.Clamp(selectIdx, 0, CmbPrintFeatureScope.Items.Count - 1);
+    }
+
+    private (IReadOnlyList<SurveyFeature> targetFeatures, IReadOnlyList<SurveyPoint> primaryPoints, PolygonMetrics primaryMetrics) ResolvePrintSelection()
+    {
+        string? tag = (CmbPrintFeatureScope.SelectedItem as ComboBoxItem)?.Tag as string;
+        if (tag == "__ALL__")
+        {
+            _settings.PrintAllVisibleFeatures = true;
+            var visible = _allFeatures.Where(f => f.IsVisible && f.Points.Count > 0).ToList();
+            if (visible.Count == 0 && _allFeatures.Count > 0)
+                visible.Add(_allFeatures[0]);
+            var first = visible.FirstOrDefault();
+            return (visible, first?.Points.ToList() ?? new List<SurveyPoint>(), first?.Metrics ?? new PolygonMetrics());
+        }
+
+        _settings.PrintAllVisibleFeatures = false;
+        var chosen = _allFeatures.FirstOrDefault(f => f.Id == tag) ?? _allFeatures.FirstOrDefault();
+        if (chosen == null)
+            return (Array.Empty<SurveyFeature>(), Array.Empty<SurveyPoint>(), new PolygonMetrics());
+
+        return (new[] { chosen }, chosen.Points.ToList(), chosen.Metrics);
+    }
+
+    private void CmbPrintFeatureScope_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+
+        string? tag = (CmbPrintFeatureScope.SelectedItem as ComboBoxItem)?.Tag as string;
+        if (tag != "__ALL__")
+        {
+            var chosen = _allFeatures.FirstOrDefault(f => f.Id == tag);
+            if (chosen != null)
+            {
+                _isInitializing = true;
+                TxtOwnerName.Text = chosen.Name;
+                _isInitializing = false;
+            }
+        }
+
+        SaveUiToSettings();
         RefreshPreview();
     }
 
@@ -74,7 +148,14 @@ public partial class PrintPreviewWindow : Window
         };
 
         TxtProjectTitle.Text = _settings.ProjectTitle;
-        TxtOwnerName.Text = _settings.OwnerName;
+
+        // اگر نام مالک خالی است، از نام محدوده فعال پر شود
+        string? tag = (CmbPrintFeatureScope.SelectedItem as ComboBoxItem)?.Tag as string;
+        var activeFeat = _allFeatures.FirstOrDefault(f => f.Id == tag) ?? _allFeatures.FirstOrDefault();
+        TxtOwnerName.Text = string.IsNullOrWhiteSpace(_settings.OwnerName) && activeFeat != null
+            ? activeFeat.Name
+            : _settings.OwnerName;
+
         TxtParcelNumber.Text = _settings.ParcelNumber;
         TxtLocation.Text = _settings.LocationAddress;
         TxtEngineer.Text = _settings.EngineerOrCompany;
@@ -88,6 +169,8 @@ public partial class PrintPreviewWindow : Window
 
         ChkIncludeDwg.IsChecked = _settings.IncludeDwgUnderlay;
         ChkGrayscaleDwg.IsChecked = _settings.GrayscaleDwgUnderlay;
+        ChkShowOwnerNames.IsChecked = _settings.ShowFeatureOwnerNames;
+        ChkShowOffsets.IsChecked = _settings.ShowOffsetBuffers;
         ChkShowDistances.IsChecked = _settings.ShowEdgeDistances;
         ChkShowCoordTable.IsChecked = _settings.ShowCoordinatesTable;
         ChkShowEdgeTable.IsChecked = _settings.ShowEdgesTable;
@@ -125,6 +208,8 @@ public partial class PrintPreviewWindow : Window
 
         _settings.IncludeDwgUnderlay = ChkIncludeDwg.IsChecked == true;
         _settings.GrayscaleDwgUnderlay = ChkGrayscaleDwg.IsChecked == true;
+        _settings.ShowFeatureOwnerNames = ChkShowOwnerNames.IsChecked == true;
+        _settings.ShowOffsetBuffers = ChkShowOffsets.IsChecked == true;
         _settings.ShowEdgeDistances = ChkShowDistances.IsChecked == true;
         _settings.ShowCoordinatesTable = ChkShowCoordTable.IsChecked == true;
         _settings.ShowEdgesTable = ChkShowEdgeTable.IsChecked == true;
@@ -139,9 +224,11 @@ public partial class PrintPreviewWindow : Window
 
     private void RefreshPreview()
     {
+        var (targetFeatures, primaryPoints, primaryMetrics) = ResolvePrintSelection();
         PreviewHost.Child = OfficialPrintService.BuildOfficialSheetVisual(
-            _cadModel, _points, _metrics, _settings, _persianDigits,
-            _activeZone, _activeNorthern, _fallbackLat, _fallbackLon);
+            _cadModel, primaryPoints, primaryMetrics, _settings, _persianDigits,
+            _activeZone, _activeNorthern, _fallbackLat, _fallbackLon,
+            targetFeatures, _overlaps);
     }
 
     private void BtnBrowseLogo_Click(object sender, RoutedEventArgs e)
@@ -169,11 +256,13 @@ public partial class PrintPreviewWindow : Window
     private void BtnPrintNow_Click(object sender, RoutedEventArgs e)
     {
         SaveUiToSettings();
+        var (targetFeatures, primaryPoints, primaryMetrics) = ResolvePrintSelection();
         try
         {
             bool printed = OfficialPrintService.PrintSheet(
-                _cadModel, _points, _metrics, _settings, _persianDigits,
-                _activeZone, _activeNorthern, _fallbackLat, _fallbackLon);
+                _cadModel, primaryPoints, primaryMetrics, _settings, _persianDigits,
+                _activeZone, _activeNorthern, _fallbackLat, _fallbackLon,
+                targetFeatures, _overlaps);
             if (printed)
                 MessageBox.Show("سند رسمی با موفقیت به چاپگر ارسال شد.", "چاپ موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -186,6 +275,7 @@ public partial class PrintPreviewWindow : Window
     private void BtnExportPng_Click(object sender, RoutedEventArgs e)
     {
         SaveUiToSettings();
+        var (targetFeatures, primaryPoints, primaryMetrics) = ResolvePrintSelection();
         var dlg = new SaveFileDialog
         {
             Title = "ذخیره تصویر رسمی 300 DPI",
@@ -197,8 +287,9 @@ public partial class PrintPreviewWindow : Window
         try
         {
             OfficialPrintService.ExportSheetToPng(
-                dlg.FileName, _cadModel, _points, _metrics, _settings, _persianDigits,
-                _activeZone, _activeNorthern, _fallbackLat, _fallbackLon);
+                dlg.FileName, _cadModel, primaryPoints, primaryMetrics, _settings, _persianDigits,
+                _activeZone, _activeNorthern, _fallbackLat, _fallbackLon,
+                targetFeatures, _overlaps);
             MessageBox.Show("تصویر باکیفیت 300 DPI با موفقیت ذخیره شد.", "ذخیره موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)

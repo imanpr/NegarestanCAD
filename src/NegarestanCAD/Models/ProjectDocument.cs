@@ -59,6 +59,11 @@ public class PrintSettings
     public bool ShowCoordinatesTable { get; set; } = true;
     public bool ShowEdgesTable { get; set; } = true;
     public bool UseGroundArea { get; set; } = true;
+
+    // تنظیمات چاپ چندمحدوده‌ای نسخه 1.4.0
+    public bool PrintAllVisibleFeatures { get; set; } = false;
+    public bool ShowFeatureOwnerNames { get; set; } = true;
+    public bool ShowOffsetBuffers { get; set; } = true;
 }
 
 public class AppSettings
@@ -74,7 +79,7 @@ public class AppSettings
     public bool DefaultIsNorthern { get; set; } = true;
     public int CoordinateDecimals { get; set; } = 3;
 
-    // تنظیمات پایدار نسخه 1.2.0
+    // تنظیمات پایدار
     public string DefaultOrganizationName { get; set; } = "شهرداری بریس";
     public string DefaultLicenseNumber { get; set; } = string.Empty;
     public string DefaultLogoPath { get; set; } = string.Empty;
@@ -92,15 +97,21 @@ public class AppSettings
 
 public class ProjectDocument
 {
-    public string FormatVersion { get; set; } = "1.2";
+    public string FormatVersion { get; set; } = "1.4";
     public string ProjectName { get; set; } = "پروژه بدون عنوان";
     public string? LinkedCadFilePath { get; set; }
     public int UtmZone { get; set; } = 41;
     public bool IsNorthernHemisphere { get; set; } = true;
     public DateTime SavedAtUtc { get; set; } = DateTime.UtcNow;
+
+    // سازگاری کامل با فایل‌های نسخه 1.0 تا 1.3
     public List<SurveyPoint> Points { get; set; } = new();
+    public bool IsClosedPolygon { get; set; } = true;
+
+    // لیست چندمحدوده‌ای نسخه 1.4.0
+    public List<SurveyFeature> Features { get; set; } = new();
+    public string? ActiveFeatureId { get; set; }
+
     public PrintSettings PrintSettings { get; set; } = new();
     public AppSettings AppSettings { get; set; } = new();
-
-    public bool IsClosedPolygon { get; set; } = true;
 }

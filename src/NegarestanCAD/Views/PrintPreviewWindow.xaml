@@ -11,7 +11,7 @@
 
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="370"/>
+            <ColumnDefinition Width="375"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
@@ -20,6 +20,12 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14">
                 <StackPanel>
                     <TextBlock Text="تنظیمات برگه چاپ رسمی" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,10"/>
+
+                    <!-- انتخاب محدوده در چاپ (همه محدوده‌ها یا یک مالک مشخص) -->
+                    <StackPanel Margin="0,0,0,10">
+                        <TextBlock Text="محدوده / مالک انتخابی برای چاپ" FontSize="11" Foreground="#38BDF8" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                        <ComboBox x:Name="CmbPrintFeatureScope" SelectionChanged="CmbPrintFeatureScope_SelectionChanged"/>
+                    </StackPanel>
 
                     <!-- سایز و جهت کاغذ -->
                     <Grid Margin="0,0,0,8">
@@ -121,6 +127,8 @@
                     <TextBlock Text="اجزای نمایش‌داده‌شده در برگه" FontWeight="Bold" FontSize="12.5" Foreground="#38BDF8" Margin="0,2,0,6"/>
                     <CheckBox x:Name="ChkIncludeDwg" Content="نمایش لایه نقشه DWG زیر کار" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
                     <CheckBox x:Name="ChkGrayscaleDwg" Content="رنگ خاکستری ملایم برای زیرکار DWG" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
+                    <CheckBox x:Name="ChkShowOwnerNames" Content="نمایش نام مالک روی محدوده در نقشه" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
+                    <CheckBox x:Name="ChkShowOffsets" Content="نمایش مرز حریم / عقب‌نشینی (Offset)" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
                     <CheckBox x:Name="ChkShowDistances" Content="نمایش طول اضلاع روی نقشه" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
                     <CheckBox x:Name="ChkShowCoordTable" Content="جدول مختصات گوشه‌ها (UTM و Lat/Lon)" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
                     <CheckBox x:Name="ChkShowEdgeTable" Content="جدول طول اضلاع و آزیموت" Margin="0,0,0,12" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>

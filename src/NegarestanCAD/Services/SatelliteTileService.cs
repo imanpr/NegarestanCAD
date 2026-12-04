@@ -33,7 +33,7 @@ public static class SatelliteTileService
     private static HttpClient CreateHttpClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("NegarestanCAD/1.2 (Windows WPF Surveying App)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("NegarestanCAD/1.4 (Windows WPF Surveying App)");
         return client;
     }
 

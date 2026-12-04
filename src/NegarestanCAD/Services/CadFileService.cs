@@ -78,6 +78,32 @@ public static class CadFileService
             model.MinY = minY;
             model.MaxX = maxX;
             model.MaxY = maxY;
+
+            // ساخت شاخص فضایی با حذف نقاط پرت (IQR) تا تمام المان‌های اصلی در شبکه ۶۴×۶۴ توزیع دقیق داشته باشند
+            double gMinX = minX, gMinY = minY, gMaxX = maxX, gMaxY = maxY;
+            if (model.Polylines.Count >= 50)
+            {
+                var xs = new List<double>(model.Polylines.Count);
+                var ys = new List<double>(model.Polylines.Count);
+                for (int i = 0; i < model.Polylines.Count; i++)
+                {
+                    var pts = model.Polylines[i].Points;
+                    if (pts.Count > 0) { xs.Add(pts[0].X); ys.Add(pts[0].Y); }
+                }
+                if (xs.Count >= 40)
+                {
+                    xs.Sort(); ys.Sort();
+                    double q1x = xs[(int)(xs.Count * 0.05)], q3x = xs[(int)(xs.Count * 0.95)];
+                    double q1y = ys[(int)(ys.Count * 0.05)], q3y = ys[(int)(ys.Count * 0.95)];
+                    double iqrX = Math.Max(10.0, q3x - q1x);
+                    double iqrY = Math.Max(10.0, q3y - q1y);
+                    gMinX = Math.Max(minX, q1x - 2.0 * iqrX);
+                    gMaxX = Math.Min(maxX, q3x + 2.0 * iqrX);
+                    gMinY = Math.Max(minY, q1y - 2.0 * iqrY);
+                    gMaxY = Math.Min(maxY, q3y + 2.0 * iqrY);
+                }
+            }
+            model.SpatialGrid = new CadSpatialGrid(model, gMinX, gMinY, gMaxX, gMaxY);
         }
 
         return model;
@@ -781,6 +807,148 @@ public static class CadFileService
                 InsertPoint = new XYZ(metrics.CentroidX, metrics.CentroidY, 0),
                 Height = textHeight * 0.9
             });
+        }
+
+        DxfWriter.Write(filePath, doc, binary: false);
+    }
+
+    /// <summary>جستجوی سریع متن (فارسی، انگلیسی و SHX) در تمام متون فایل DWG/DXF</summary>
+    public static List<CadTextSearchResult> SearchTexts(
+        CadRenderModel? model,
+        string query,
+        HashSet<string>? visibleLayers = null,
+        int maxResults = 80)
+    {
+        var results = new List<CadTextSearchResult>();
+        if (model == null || string.IsNullOrWhiteSpace(query)) return results;
+
+        string normQ = NormalizeSearchText(query);
+        if (string.IsNullOrEmpty(normQ)) return results;
+
+        foreach (var txt in model.Texts)
+        {
+            if (visibleLayers != null && !visibleLayers.Contains(txt.LayerName)) continue;
+            string cleaned = txt.CleanedText ?? string.Empty;
+            string raw = txt.RawText ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(cleaned) && string.IsNullOrWhiteSpace(raw)) continue;
+
+            if (NormalizeSearchText(cleaned).Contains(normQ, StringComparison.OrdinalIgnoreCase) ||
+                NormalizeSearchText(raw).Contains(normQ, StringComparison.OrdinalIgnoreCase))
+            {
+                results.Add(new CadTextSearchResult
+                {
+                    Text = string.IsNullOrWhiteSpace(cleaned) ? raw : cleaned,
+                    LayerName = txt.LayerName,
+                    X = txt.X,
+                    Y = txt.Y,
+                    Height = txt.Height
+                });
+                if (results.Count >= maxResults) break;
+            }
+        }
+        return results;
+    }
+
+    private static string NormalizeSearchText(string input)
+    {
+        if (string.IsNullOrEmpty(input)) return string.Empty;
+        string s = PersianTextHelper.ToEnglishDigits(input.Trim());
+        return s.Replace('ي', 'ی').Replace('ك', 'ک').Replace('ة', 'ه').Replace("\u200C", " ");
+    }
+
+    /// <summary>خروجی چندمحدوده‌ای (هر مالک/مسیر در لایه مجزا به‌همراه نام مالک، مساحت و حریم/عقب‌نشینی) به فرمت DXF</summary>
+    public static void ExportFeaturesToDxf(string filePath, IReadOnlyList<SurveyFeature> features, bool useGroundDistances)
+    {
+        var visible = features.Where(f => f.IsVisible && f.Points.Count > 0).ToList();
+        if (visible.Count == 0) return;
+
+        var doc = new CadDocument();
+        short[] aciColors = { 4, 2, 3, 6, 1, 5, 30, 140 };
+
+        var allPts = visible.SelectMany(f => f.Points).ToList();
+        double span = 20.0;
+        if (allPts.Count >= 2)
+        {
+            double dx = allPts.Max(p => p.Easting) - allPts.Min(p => p.Easting);
+            double dy = allPts.Max(p => p.Northing) - allPts.Min(p => p.Northing);
+            span = Math.Max(5.0, Math.Max(dx, dy));
+        }
+        double textHeight = Math.Clamp(span * 0.02, 0.4, 20.0);
+
+        for (int fIdx = 0; fIdx < visible.Count; fIdx++)
+        {
+            var feat = visible[fIdx];
+            short colorIdx = aciColors[fIdx % aciColors.Length];
+            string layerName = $"NEG_FEATURE_{fIdx + 1}";
+            var layer = new Layer(layerName) { Color = new Color(colorIdx) };
+            doc.Layers.Add(layer);
+
+            if (feat.Points.Count >= 2)
+            {
+                var poly = new LwPolyline
+                {
+                    Layer = layer,
+                    IsClosed = feat.Metrics.IsPolygonClosed
+                };
+                foreach (var pt in feat.Points)
+                    poly.Vertices.Add(new LwPolyline.Vertex(new XY(pt.Easting, pt.Northing)));
+                doc.Entities.Add(poly);
+            }
+
+            // مرز حریم / عقب‌نشینی
+            if (feat.OffsetPolygon.Count >= 3)
+            {
+                var offLayer = new Layer($"{layerName}_OFFSET") { Color = new Color(8) };
+                doc.Layers.Add(offLayer);
+                var offPoly = new LwPolyline { Layer = offLayer, IsClosed = true };
+                foreach (var wp in feat.OffsetPolygon)
+                    offPoly.Vertices.Add(new LwPolyline.Vertex(new XY(wp.X, wp.Y)));
+                doc.Entities.Add(offPoly);
+            }
+
+            foreach (var pt in feat.Points)
+            {
+                doc.Entities.Add(new Point(new XYZ(pt.Easting, pt.Northing, 0)) { Layer = layer });
+                doc.Entities.Add(new Circle
+                {
+                    Layer = layer,
+                    Center = new XYZ(pt.Easting, pt.Northing, 0),
+                    Radius = textHeight * 0.3
+                });
+                doc.Entities.Add(new TextEntity
+                {
+                    Layer = layer,
+                    Value = pt.Label,
+                    InsertPoint = new XYZ(pt.Easting + textHeight * 0.4, pt.Northing + textHeight * 0.4, 0),
+                    Height = textHeight * 0.85
+                });
+            }
+
+            foreach (var edge in feat.Metrics.Edges)
+            {
+                double len = useGroundDistances ? edge.GroundLengthMeters : edge.PlanarLengthMeters;
+                doc.Entities.Add(new TextEntity
+                {
+                    Layer = layer,
+                    Value = $"{len:F2} m",
+                    InsertPoint = new XYZ(edge.MidX, edge.MidY, 0),
+                    Height = textHeight * 0.65
+                });
+            }
+
+            if (feat.Points.Count >= 1)
+            {
+                string summary = feat.Metrics.IsPolygonClosed
+                    ? $"{feat.Name} | Area={(useGroundDistances ? feat.Metrics.GroundAreaSqMeters : feat.Metrics.PlanarAreaSqMeters):N2} m2"
+                    : $"{feat.Name} | L={(useGroundDistances ? feat.Metrics.GroundPerimeterMeters : feat.Metrics.PlanarPerimeterMeters):N2} m";
+                doc.Entities.Add(new TextEntity
+                {
+                    Layer = layer,
+                    Value = summary,
+                    InsertPoint = new XYZ(feat.Metrics.CentroidX, feat.Metrics.CentroidY, 0),
+                    Height = textHeight * 0.9
+                });
+            }
         }
 
         DxfWriter.Write(filePath, doc, binary: false);

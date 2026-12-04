@@ -21,11 +21,13 @@
     <PackageReference Include="ACadSharp" Version="3.8.35" />
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
+    
   </ItemGroup>
 
   <ItemGroup>
     <!-- فونت وزیرمتن در صورت وجود در پوشه Fonts به صورت خودکار داخل فایل EXE جاسازی می‌شود -->
     <Resource Include="Fonts\*.ttf" Condition="Exists('Fonts')" />
+    <None Include="CadFonts\*.shx" CopyToOutputDirectory="PreserveNewest" Condition="Exists('CadFonts')" />
   </ItemGroup>
 
 </Project>

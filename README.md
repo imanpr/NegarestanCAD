@@ -1,4 +1,4 @@
-<div dir="rtl">
+&lt;div dir=&quot;rtl&quot;&gt;
 
 # نگارستان کَد (NegarestanCAD) — نسخه 1.4.0
 
@@ -6,15 +6,21 @@
 
 توسعه یافته توسط **شهرداری بریس** — **ایمان پرهیزکار** (سال 1405)
 
-[[https://img.shields.io/badge/Platform-Windows%20(.NET%208%20WPF]-0EA5E9)](https://dotnet.microsoft.com/)
-[[https://img.shields.io/badge/License-MIT-10B981]](LICENSE)
-[[https://img.shields.io/badge/Release-v1.4.0-6366F1]](https://github.com/imanpr/NegarestanCAD/releases/tag/v1.4.0)
-[[https://img.shields.io/badge/دانلود%20مستقیم%20نصاب%20ویندوز-v1.4.0%20Setup.exe-16A34A]](https://github.com/imanpr/NegarestanCAD/releases/download/v1.4.0/NegarestanCAD-v1.4.0-Setup.exe)
+&lt;p&gt;
+  &lt;a href=&quot;https://dotnet.microsoft.com/&quot;&gt;&lt;img src=&quot;https://www.google.com/search?q=https://img.shields.io/badge/Platform-Windows%2520(.NET%25208%2520WPF)-0EA5E9&quot; alt=&quot;Platform&quot; /&gt;&lt;/a&gt;
+  &lt;a href=&quot;LICENSE&quot;&gt;&lt;img src=&quot;https://img.shields.io/badge/License-MIT-10B981&quot; alt=&quot;License&quot; /&gt;&lt;/a&gt;
+  &lt;a href=&quot;https://www.google.com/search?q=https://github.com/imanpr/NegarestanCAD/releases/tag/v1.4.0&quot;&gt;&lt;img src=&quot;https://www.google.com/search?q=https://img.shields.io/badge/Release-v1.4.0-6366F1&quot; alt=&quot;Release v1.4.0&quot; /&gt;&lt;/a&gt;
+  &lt;a href=&quot;https://github.com/imanpr/NegarestanCAD/releases/download/v1.4.0/NegarestanCAD-v1.4.0-Setup.exe&quot;&gt;&lt;img src=&quot;https://www.google.com/search?q=https://img.shields.io/badge/Download-Windows%2520Setup%2520v1.4.0-16A34A&quot; alt=&quot;Download Setup&quot; /&gt;&lt;/a&gt;
+&lt;/p&gt;
 
 ---
 
-[docs/screenshot-main.png]
-[docs/screenshot-print.png]
+&lt;p&gt;
+  &lt;img src=&quot;docs/screenshot-main.png&quot; alt=&quot;نمای اصلی نگارستان کَد&quot; width=&quot;100%&quot; /&gt;
+&lt;/p&gt;
+&lt;p&gt;
+  &lt;img src=&quot;docs/screenshot-print.png&quot; alt=&quot;نمای پیش‌نمایش پرینت نگارستان کَد&quot; width=&quot;100%&quot; /&gt;
+&lt;/p&gt;
 
 ## دانلود مستقیم (ویندوز 64 بیتی)
 
@@ -74,7 +80,7 @@
 پیش‌نیاز: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) یا Visual Studio 2022
 
 ```bat
-git clone [https://github.com/imanpr/NegarestanCAD.git](https://github.com/imanpr/NegarestanCAD.git)
+git clone https://github.com/imanpr/NegarestanCAD.git
 cd NegarestanCAD
 build.bat
 ```
@@ -96,4 +102,4 @@ build.bat
 - **طراحی و توسعه:** ایمان پرهیزکار — [imanic.ir](https://imanic.ir)
 - **سال انتشار:** 1405
 
-</div>
+&lt;/div&gt;

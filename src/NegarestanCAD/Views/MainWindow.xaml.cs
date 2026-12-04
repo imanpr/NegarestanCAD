@@ -119,6 +119,12 @@ public partial class MainWindow : Window
         SetViewMode(_appSettings.DefaultViewMode);
     }
 
+    private void ChkClosePolygon_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _isInitializingUi) return;
+        RecalculateAndRefresh();
+    }
+
     private int ActiveUtmZone => CmbUtmZone.SelectedItem is int z ? z : 41;
     private bool ActiveIsNorthern => CmbHemisphere.SelectedIndex != 1;
 
@@ -304,7 +310,8 @@ public partial class MainWindow : Window
                 IsNorthernHemisphere = ActiveIsNorthern,
                 Points = _points.ToList(),
                 PrintSettings = _printSettings,
-                AppSettings = _appSettings
+                AppSettings = _appSettings,
+                IsClosedPolygon = ChkClosePolygon.IsChecked == true,
             };
             ProjectIoService.SaveProject(dlg.FileName, doc);
             _currentProjectPath = dlg.FileName;
@@ -331,6 +338,8 @@ public partial class MainWindow : Window
             var doc = ProjectIoService.LoadProject(dlg.FileName);
             _currentProjectPath = dlg.FileName;
             _printSettings = doc.PrintSettings ?? new PrintSettings();
+
+            ChkClosePolygon.IsChecked = doc.IsClosedPolygon;
 
             // اگر لوگوی پروژه خالی بود، از لوگوی پیش‌فرض تنظیمات استفاده شود
             if (string.IsNullOrWhiteSpace(_printSettings.LogoPath) && !string.IsNullOrWhiteSpace(_appSettings.DefaultLogoPath))
@@ -1135,7 +1144,9 @@ public partial class MainWindow : Window
 
     private void RecalculateAndRefresh()
     {
-        _metrics = GeometryCalculator.CalculateMetrics(_points);
+        bool closePoly = ChkClosePolygon.IsChecked == true;
+        _metrics = GeometryCalculator.CalculateMetrics(_points, closePoly);
+
         CadCanvas.SetSurveyData(_points, _metrics);
         SatelliteMap.ActiveUtmZone = ActiveUtmZone;
         SatelliteMap.ActiveIsNorthern = ActiveIsNorthern;
@@ -1156,6 +1167,23 @@ public partial class MainWindow : Window
 
         LstEdges.ItemsSource = null;
         LstEdges.ItemsSource = _metrics.Edges;
+
+
+        if (closePoly)
+        {
+            TxtPerimeterTitle.Text = "محیط کل محدوده";
+            TxtGroundArea.Text = $"{PersianTextHelper.FormatNumber(primaryArea, 2, fa)} m²";
+            TxtGroundHectares.Text = $"{PersianTextHelper.FormatPlainNumber(primaryArea / 10000.0, 4, fa)} هکتار";
+            TxtPlanarAreaSub.Text = $"مسطح UTM: {PersianTextHelper.FormatNumber(_metrics.PlanarAreaSqMeters, 2, fa)} m²";
+        }
+        else
+        {
+            TxtPerimeterTitle.Text = "طول کل مسیر";
+            TxtGroundArea.Text = "مسیر باز";
+            TxtGroundHectares.Text = $"{PersianTextHelper.FormatPlainNumber(primaryPerim / 1000.0, 3, fa)} کیلومتر";
+            TxtPlanarAreaSub.Text = $"طول مسطح UTM: {PersianTextHelper.FormatNumber(_metrics.PlanarPerimeterMeters, 2, fa)} m";
+        }
+
     }
 
     private static bool TryParseDouble(string? text, out double val)

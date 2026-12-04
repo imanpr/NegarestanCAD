@@ -107,6 +107,7 @@ public static class CadFileService
         }
 
         RgbColor color = ResolveEntityColor(entity, layerItem.Color, parentBlockColor, out bool isDefaultWhite);
+        CadLinePattern linePattern = ResolveLinePattern(entity);
 
         switch (entity)
         {
@@ -120,7 +121,8 @@ public static class CadFileService
                     Color = color,
                     IsDefaultWhite = isDefaultWhite,
                     IsClosed = false,
-                    Points = new List<WorldPoint> { p1, p2 }
+                    Points = new List<WorldPoint> { p1, p2 },
+                    LinePattern = linePattern,
                 });
                 updateBounds(p1.X, p1.Y);
                 updateBounds(p2.X, p2.Y);
@@ -189,7 +191,8 @@ public static class CadFileService
                         IsDefaultWhite = isDefaultWhite,
                         IsClosed = lwPoly.IsClosed,
                         WorldWidth = wWidth * transform.ApproximateScale(),
-                        Points = pts
+                        Points = pts,
+                        LinePattern = linePattern,
                     });
 
                     layerItem.EntityCount++;
@@ -239,7 +242,8 @@ public static class CadFileService
                     Color = color,
                     IsDefaultWhite = isDefaultWhite,
                     IsClosed = poly2d.IsClosed,
-                    Points = pts
+                    Points = pts,
+                    LinePattern = linePattern,
                 });
                 layerItem.EntityCount++;
                 model.TotalEntityCount++;
@@ -265,7 +269,8 @@ public static class CadFileService
                     Color = color,
                     IsDefaultWhite = isDefaultWhite,
                     IsClosed = poly3d.IsClosed,
-                    Points = pts
+                    Points = pts,
+                    LinePattern = linePattern,
                 });
                 layerItem.EntityCount++;
                 model.TotalEntityCount++;
@@ -304,7 +309,8 @@ public static class CadFileService
                     Color = color,
                     IsDefaultWhite = isDefaultWhite,
                     IsClosed = false,
-                    Points = pts
+                    Points = pts,
+                    LinePattern = linePattern,
                 });
                 layerItem.EntityCount++;
                 model.TotalEntityCount++;
@@ -417,7 +423,7 @@ public static class CadFileService
 
             case Hatch hatch:
                 {
-                    if (!hatch.IsSolid) break; // هاشورهای الگودار غیرتُپُر به‌صورت سطح یکدست پر نشوند
+                    //if (!hatch.IsSolid) break; // هاشورهای الگودار غیرتُپُر به‌صورت سطح یکدست پر نشوند
 
                     var hatchDrawable = new CadHatchDrawable
                     {
@@ -429,11 +435,34 @@ public static class CadFileService
 
                     foreach (var path in hatch.Paths)
                     {
+                        if (((int)path.Flags & 8) != 0) continue; // نادیده گرفتن کادر ماسک متن (Textbox)
+
                         var pts = new List<WorldPoint>();
                         foreach (var edge in path.Edges)
                         {
                             switch (edge)
                             {
+
+
+                                case Hatch.BoundaryPath.Ellipse hEll:
+                                    double eStart = hEll.StartAngle;
+                                    double eEnd = hEll.EndAngle;
+                                    double eDelta = eEnd - eStart;
+                                    while (eDelta <= 0) eDelta += Math.PI * 2.0;
+                                    double majX = hEll.MajorAxisEndPoint.X;
+                                    double majY = hEll.MajorAxisEndPoint.Y;
+                                    double minX = -majY * hEll.RadiusRatio;
+                                    double minY = majX * hEll.RadiusRatio;
+                                    int eSteps = 24;
+                                    for (int k = 0; k <= eSteps; k++)
+                                    {
+                                        double a = eStart + eDelta * k / eSteps;
+                                        pts.Add(transform.Apply(
+                                            hEll.Center.X + majX * Math.Cos(a) + minX * Math.Sin(a),
+                                            hEll.Center.Y + majY * Math.Cos(a) + minY * Math.Sin(a)));
+                                    }
+                                    break;
+
                                 case Hatch.BoundaryPath.Polyline hPoly when hPoly.Vertices.Count >= 2:
                                     for (int i = 0; i < hPoly.Vertices.Count; i++)
                                     {
@@ -495,12 +524,49 @@ public static class CadFileService
                                     pts.AddRange(arcLoopPts);
                                     break;
 
+
+
+
+
                                 case Hatch.BoundaryPath.Spline hSpline:
                                     foreach (var cp in hSpline.ControlPoints)
                                         pts.Add(transform.Apply(cp.X, cp.Y));
                                     break;
                             }
                         }
+
+
+                        // پشتیبانی از هاشورهای Associative (مثل باغچه‌های پارک‌ها) که مرزشان در path.Entities است
+                        if (pts.Count < 3 && path.Entities.Count > 0)
+                        {
+                            foreach (var refEnt in path.Entities)
+                            {
+                                if (refEnt is LwPolyline rp)
+                                {
+                                    foreach (var v in rp.Vertices)
+                                        pts.Add(transform.Apply(v.Location.X, v.Location.Y));
+                                }
+                                else if (refEnt is Polyline2D rp2)
+                                {
+                                    foreach (var v in rp2.Vertices)
+                                        pts.Add(transform.Apply(v.Location.X, v.Location.Y));
+                                }
+                                else if (refEnt is Line rl)
+                                {
+                                    if (pts.Count == 0) pts.Add(transform.Apply(rl.StartPoint.X, rl.StartPoint.Y));
+                                    pts.Add(transform.Apply(rl.EndPoint.X, rl.EndPoint.Y));
+                                }
+                                else if (refEnt is Circle rc)
+                                {
+                                    for (int k = 0; k < 24; k++)
+                                    {
+                                        double a = k * Math.PI * 2.0 / 24.0;
+                                        pts.Add(transform.Apply(rc.Center.X + rc.Radius * Math.Cos(a), rc.Center.Y + rc.Radius * Math.Sin(a)));
+                                    }
+                                }
+                            }
+                        }
+
 
                         if (pts.Count >= 3)
                             hatchDrawable.Loops.Add(pts);
@@ -529,9 +595,46 @@ public static class CadFileService
             case TextEntity textEntity:
             {
                 if (string.IsNullOrWhiteSpace(textEntity.Value)) break;
-                var wp = transform.Apply(textEntity.InsertPoint.X, textEntity.InsertPoint.Y);
+
+                CadTextAlign align = textEntity.HorizontalAlignment switch
+                {
+                    TextHorizontalAlignment.Right => CadTextAlign.Right,
+                    TextHorizontalAlignment.Center or TextHorizontalAlignment.Middle => CadTextAlign.Center,
+                    _ => CadTextAlign.Left
+                };
+
+                // در اتوکد اگر متن چپ‌چین نباشد، مختصات دقیق تراز در AlignmentPoint ذخیره می‌شود
+                var anchor = (align != CadTextAlign.Left &&
+                                (Math.Abs(textEntity.AlignmentPoint.X) > 1e-6 || Math.Abs(textEntity.AlignmentPoint.Y) > 1e-6))
+                    ? textEntity.AlignmentPoint
+                    : textEntity.InsertPoint;
+
+                var wp = transform.Apply(anchor.X, anchor.Y);
                 double h = Math.Max(0.2, Math.Abs(textEntity.Height * transform.ApproximateScale()));
-                model.Texts.Add(new CadTextDrawable
+
+                if (ShxFontService.TryRenderText(
+                    textEntity.Style?.Filename, textEntity.Value,
+                    wp.X, wp.Y, h, textEntity.WidthFactor, textEntity.Rotation, align,
+                    out var shxStrokes))
+                {
+                    foreach (var stroke in shxStrokes)
+                    {
+                        model.Polylines.Add(new CadPolylineDrawable
+                        {
+                            LayerName = layerName,
+                            Color = color,
+                            IsDefaultWhite = isDefaultWhite,
+                            IsClosed = false,
+                            Points = stroke
+                        });
+                    }
+                    updateBounds(wp.X, wp.Y);
+                    layerItem.EntityCount++;
+                    model.TotalEntityCount++;
+                    break;
+                }
+
+                    model.Texts.Add(new CadTextDrawable
                 {
                     LayerName = layerName,
                     Color = color,
@@ -540,6 +643,7 @@ public static class CadFileService
                     Y = wp.Y,
                     Height = h,
                     RotationDegrees = textEntity.Rotation * 180.0 / Math.PI,
+                    HorizontalAlign = align,
                     RawText = textEntity.Value,
                     CleanedText = PersianTextHelper.CleanCadText(textEntity.Value, fixLegacyPersianShx)
                 });
@@ -572,13 +676,17 @@ public static class CadFileService
                 break;
             }
 
+            
             case Insert insert when depth < MaxBlockRecursionDepth && insert.Block != null:
             {
+                if (!layerItem.IsVisible) break; // اگر لایه خودِ بلوک در اتوکد خاموش یا فریز است، کل بلوک نمایش داده نشود
+
                 var localTransform = Matrix2D.CreateTransform(
-                    insert.InsertPoint.X, insert.InsertPoint.Y,
-                    insert.XScale == 0 ? 1.0 : insert.XScale,
-                    insert.YScale == 0 ? 1.0 : insert.YScale,
-                    insert.Rotation);
+                insert.InsertPoint.X, insert.InsertPoint.Y,
+                insert.XScale == 0 ? 1.0 : insert.XScale,
+                insert.YScale == 0 ? 1.0 : insert.YScale,
+                insert.Rotation);
+
                 var combined = transform.Multiply(localTransform);
 
                 foreach (Entity child in insert.Block.Entities)
@@ -621,7 +729,7 @@ public static class CadFileService
             var poly = new LwPolyline
             {
                 Layer = layerBoundary,
-                IsClosed = points.Count >= 3
+                IsClosed = metrics.IsPolygonClosed
             };
             foreach (var pt in points)
             {
@@ -760,8 +868,8 @@ public static class CadFileService
                 (byte)(51 + (index - 250) * 40),
                 (byte)(51 + (index - 250) * 40),
                 (byte)(51 + (index - 250) * 40)),
-            _ => HsvToRgb(((index - 10) / 10) * 15.0, (index % 2 == 0) ? 1.0 : 0.55,
-                          ((index % 10) / 2) switch { 0 => 1.0, 1 => 0.8, 2 => 0.65, 3 => 0.5, _ => 0.35 })
+            _ => HsvToRgb(((index - 10) / 10) * 15.0, (index % 2 == 0) ? 1.0 : 0.65,
+                          ((index % 10) / 2) switch { 0 => 1.0, 1 => 0.85, 2 => 0.72, 3 => 0.62, _ => 0.55 })
         };
     }
 
@@ -818,4 +926,25 @@ public static class CadFileService
             return (sx + sy) * 0.5;
         }
     }
+
+
+    private static CadLinePattern ResolveLinePattern(Entity entity)
+    {
+        string? lt = entity.LineType?.Name;
+        if (string.IsNullOrWhiteSpace(lt) || lt.Equals("ByLayer", StringComparison.OrdinalIgnoreCase))
+            lt = entity.Layer?.LineType?.Name;
+
+        if (string.IsNullOrWhiteSpace(lt)) return CadLinePattern.Solid;
+        string u = lt.ToUpperInvariant();
+
+        if (u.Contains("DASHDOT") || u.Contains("CENTER") || u.Contains("PHANTOM") || u.Contains("BORDER") || u.Contains("DIVIDE"))
+            return CadLinePattern.DashDot;
+        if (u.Contains("DASH") || u.Contains("HIDDEN") || u.Contains("ACAD_ISO02"))
+            return CadLinePattern.Dashed;
+        if (u.Contains("DOT"))
+            return CadLinePattern.Dotted;
+
+        return CadLinePattern.Solid;
+    }
+
 }

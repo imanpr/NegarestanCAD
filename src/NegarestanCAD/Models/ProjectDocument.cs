@@ -53,7 +53,7 @@ public class PrintSettings
     public string Notes { get; set; } = string.Empty;
 
     public bool IncludeDwgUnderlay { get; set; } = true;
-    public bool GrayscaleDwgUnderlay { get; set; } = true;
+    public bool GrayscaleDwgUnderlay { get; set; } = false;
     public bool ShowEdgeDistances { get; set; } = true;
     public bool ShowInteriorAngles { get; set; } = true;
     public bool ShowCoordinatesTable { get; set; } = true;
@@ -101,4 +101,6 @@ public class ProjectDocument
     public List<SurveyPoint> Points { get; set; } = new();
     public PrintSettings PrintSettings { get; set; } = new();
     public AppSettings AppSettings { get; set; } = new();
+
+    public bool IsClosedPolygon { get; set; } = true;
 }

@@ -212,7 +212,11 @@ public class SatelliteMapControl : FrameworkElement
             }
             else if (ToolMode == CanvasToolMode.Ruler)
             {
-                if (_measurePoints.Count >= 2) _measurePoints.Clear();
+                if (e.ClickCount == 2)
+                {
+                    ClearMeasurements();
+                    return;
+                }
                 _measurePoints.Add(geo);
                 UpdateMeasurementText();
                 InvalidateVisual();
@@ -314,16 +318,22 @@ public class SatelliteMapControl : FrameworkElement
 
     private void UpdateMeasurementText()
     {
-        if (ToolMode == CanvasToolMode.Ruler && _measurePoints.Count == 2)
+        if (ToolMode == CanvasToolMode.Ruler && _measurePoints.Count >= 2)
         {
-            var u1 = CoordinateConverter.LatLonToUtm(_measurePoints[0].Latitude, _measurePoints[0].Longitude, ActiveUtmZone);
-            var u2 = CoordinateConverter.LatLonToUtm(_measurePoints[1].Latitude, _measurePoints[1].Longitude, ActiveUtmZone);
-            double dx = u2.Easting - u1.Easting;
-            double dy = u2.Northing - u1.Northing;
-            double dist = Math.Sqrt(dx * dx + dy * dy);
-            double az = Math.Atan2(dx, dy) * 180.0 / Math.PI;
-            if (az < 0) az += 360.0;
-            MeasurementUpdated?.Invoke($"خط‌کش ماهواره: فاصله = {PersianTextHelper.FormatNumber(dist, 2, UsePersianDigits)} متر | آزیموت = {PersianTextHelper.FormatPlainNumber(az, 1, UsePersianDigits)}°");
+            double totalDist = 0, lastDist = 0, lastAz = 0;
+            for (int i = 0; i < _measurePoints.Count - 1; i++)
+            {
+                var u1 = CoordinateConverter.LatLonToUtm(_measurePoints[i].Latitude, _measurePoints[i].Longitude, ActiveUtmZone);
+                var u2 = CoordinateConverter.LatLonToUtm(_measurePoints[i + 1].Latitude, _measurePoints[i + 1].Longitude, ActiveUtmZone);
+                double dx = u2.Easting - u1.Easting;
+                double dy = u2.Northing - u1.Northing;
+                lastDist = Math.Sqrt(dx * dx + dy * dy);
+                totalDist += lastDist;
+                lastAz = Math.Atan2(dx, dy) * 180.0 / Math.PI;
+                if (lastAz < 0) lastAz += 360.0;
+            }
+            MeasurementUpdated?.Invoke(
+                $"خط‌کش ماهواره ({_measurePoints.Count} نقطه): مجموع = {PersianTextHelper.FormatNumber(totalDist, 2, UsePersianDigits)} متر | آخرین ضلع = {PersianTextHelper.FormatNumber(lastDist, 2, UsePersianDigits)} متر | آزیموت = {PersianTextHelper.FormatPlainNumber(lastAz, 1, UsePersianDigits)}°  (Esc = پاک‌سازی)");
         }
         else if (ToolMode == CanvasToolMode.AngleMeasure && _measurePoints.Count == 3)
         {
@@ -449,15 +459,15 @@ public class SatelliteMapControl : FrameworkElement
             var geo = new StreamGeometry();
             using (var ctx = geo.Open())
             {
-                ctx.BeginFigure(screenPts[0], screenPts.Count >= 3, screenPts.Count >= 3);
+                ctx.BeginFigure(screenPts[0], isFilled: _metrics.IsPolygonClosed, isClosed: _metrics.IsPolygonClosed);
                 ctx.PolyLineTo(screenPts.Skip(1).ToList(), true, true);
             }
             geo.Freeze();
 
-            Brush? fill = screenPts.Count >= 3
+            Brush? fill = _metrics.IsPolygonClosed
                 ? new SolidColorBrush(_metrics.HasSelfIntersection
-                    ? Color.FromArgb(70, 239, 68, 68)
-                    : Color.FromArgb(65, 14, 165, 233))
+                    ? Color.FromArgb(55, 239, 68, 68)
+                    : Color.FromArgb(48, 14, 165, 233))
                 : null;
             var stroke = _metrics.HasSelfIntersection
                 ? Color.FromRgb(248, 113, 113)
@@ -510,10 +520,21 @@ public class SatelliteMapControl : FrameworkElement
         var screenPts = _measurePoints.Select(p => GeoToScreen(p.Latitude, p.Longitude)).ToList();
 
         for (int i = 0; i < screenPts.Count - 1; i++)
+        {
             dc.DrawLine(pen, screenPts[i], screenPts[i + 1]);
+            if (ToolMode == CanvasToolMode.Ruler)
+            {
+                var u1 = CoordinateConverter.LatLonToUtm(_measurePoints[i].Latitude, _measurePoints[i].Longitude, ActiveUtmZone);
+                var u2 = CoordinateConverter.LatLonToUtm(_measurePoints[i + 1].Latitude, _measurePoints[i + 1].Longitude, ActiveUtmZone);
+                double segLen = Math.Sqrt(Math.Pow(u2.Easting - u1.Easting, 2) + Math.Pow(u2.Northing - u1.Northing, 2));
+                var mid = new Point((screenPts[i].X + screenPts[i + 1].X) * 0.5, (screenPts[i].Y + screenPts[i + 1].Y) * 0.5);
+                DrawBadge(dc, mid, $"{PersianTextHelper.FormatNumber(segLen, 2, UsePersianDigits)} m",
+                    Color.FromArgb(220, 6, 78, 59), Color.FromRgb(167, 243, 208), 10.5);
+            }
+        }
 
         if (_hasMousePosition &&
-            ((ToolMode == CanvasToolMode.Ruler && _measurePoints.Count == 1) ||
+            ((ToolMode == CanvasToolMode.Ruler && _measurePoints.Count >= 1) ||
              (ToolMode == CanvasToolMode.AngleMeasure && _measurePoints.Count is 1 or 2)))
         {
             dc.DrawLine(pen, screenPts[^1], _currentMouseScreen);

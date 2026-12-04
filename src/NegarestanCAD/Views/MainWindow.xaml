@@ -179,6 +179,10 @@
                                     <TextBlock x:Name="TxtPointCount" Text="0 نقطه" DockPanel.Dock="Left" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
                                 </DockPanel>
 
+                                <CheckBox x:Name="ChkClosePolygon" Content="بستن محدوده و محاسبه مساحت (خاموش = حالت مسیر باز)"
+                                  IsChecked="True" FontSize="11.5" Margin="0,0,0,6"
+                                  Checked="ChkClosePolygon_Changed" Unchecked="ChkClosePolygon_Changed"/>
+
                                 <Border x:Name="BannerSelfIntersect" Visibility="Collapsed" Background="#7F1D1D" CornerRadius="6" Padding="8,5" Margin="0,0,0,6">
                                     <TextBlock Text="⚠️ هشدار: اضلاع محدوده همدیگر را قطع کرده‌اند! با کشیدن نقاط یا دکمه «مرتب‌سازی ساعتگرد» ترتیب را اصلاح کنید."
                                                FontSize="11" TextWrapping="Wrap" Foreground="#FECACA"/>
@@ -231,7 +235,7 @@
                                     </Border>
                                     <Border Grid.Column="2" Background="#0F172A" CornerRadius="6" Padding="8" BorderBrush="#334155" BorderThickness="1">
                                         <StackPanel>
-                                            <TextBlock Text="محیط کل محدوده" FontSize="10.5" Foreground="#94A3B8"/>
+                                            <TextBlock x:Name="TxtPerimeterTitle" Text="محیط کل محدوده" FontSize="10.5" Foreground="#94A3B8"/>
                                             <TextBlock x:Name="TxtPerimeter" Text="0.00 m" FontSize="14" FontWeight="Bold" Foreground="#10B981" FlowDirection="LeftToRight" HorizontalAlignment="Right"/>
                                             <TextBlock x:Name="TxtPlanarAreaSub" Text="مسطح UTM: 0.00 m²" FontSize="10" Foreground="#94A3B8"/>
                                         </StackPanel>

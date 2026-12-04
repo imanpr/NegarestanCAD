@@ -7,6 +7,24 @@ public readonly record struct RgbColor(byte R, byte G, byte B);
 
 public readonly record struct WorldPoint(double X, double Y);
 
+
+
+public enum CadLinePattern
+{
+    Solid,
+    Dashed,
+    DashDot,
+    Dotted
+}
+
+public enum CadTextAlign
+{
+    Left,
+    Center,
+    Right
+}
+
+
 public enum SnapPointKind
 {
     Endpoint,
@@ -26,6 +44,8 @@ public class CadPolylineDrawable
     public bool IsFilled { get; set; }
     public List<WorldPoint> Points { get; set; } = new();
     public double WorldWidth { get; set; }
+    public CadLinePattern LinePattern { get; set; } = CadLinePattern.Solid;
+
 }
 
 public class CadHatchDrawable
@@ -58,6 +78,7 @@ public class CadTextDrawable
     public double RotationDegrees { get; set; }
     public string RawText { get; set; } = string.Empty;
     public string CleanedText { get; set; } = string.Empty;
+    public CadTextAlign HorizontalAlign { get; set; } = CadTextAlign.Left;
 }
 
 public class CadLayerItem : INotifyPropertyChanged

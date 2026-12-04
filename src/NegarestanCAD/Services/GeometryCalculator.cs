@@ -32,7 +32,7 @@ public static class GeometryCalculator
     }
 
     /// <summary>محاسبه کامل اضلاع، زوایا، محیط، مساحت مسطح و مساحت واقعی زمین</summary>
-    public static PolygonMetrics CalculateMetrics(IReadOnlyList<SurveyPoint> points)
+    public static PolygonMetrics CalculateMetrics(IReadOnlyList<SurveyPoint> points, bool closePolygon = true)
     {
         var metrics = new PolygonMetrics();
         if (points == null || points.Count == 0)
@@ -45,7 +45,7 @@ public static class GeometryCalculator
         if (n == 1)
             return metrics;
 
-        bool isClosed = n >= 3;
+        bool isClosed = closePolygon && n >= 3;
         metrics.IsPolygonClosed = isClosed;
         int edgeCount = isClosed ? n : n - 1;
 

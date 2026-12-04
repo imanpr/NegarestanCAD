@@ -97,36 +97,40 @@ public static class PersianTextHelper
         text = Regex.Replace(text, @"\\[LlOoKk]", string.Empty);
         text = text.Replace("{", string.Empty).Replace("}", string.Empty);
 
-        // 4. بازیابی کدپیج Windows-1256 و تبدیل متون فونت‌های قدیمی SHX فارسی (Farsi.shx / Khat.shx)
+        // 4. تبدیل متون فونت‌های قدیمی SHX فارسی پیش از بررسی کدپیج Windows-1256
         if (fixLegacyPersianShx)
         {
-            text = TryFixWindows1256Mojibake(text);
             text = TryDecodeLegacyShxPersian(text);
+            text = TryFixWindows1256Mojibake(text);
             text = NormalizeArabicPresentationForms(text);
         }
 
         return text.Trim();
     }
 
-
     private static string TryDecodeLegacyShxPersian(string input)
     {
         if (string.IsNullOrWhiteSpace(input)) return input;
 
-        // اگر از قبل یونیکد فارسی دارد یا صرفاً عدد/مقیاس/انگلیسی استاندارد است دست نزن
-        if (input.Any(c => c is >= '\u0600' and <= '\u06FF')) return input;
+        // فقط اگر متن فارسی خالص باشد (حرف کوچک انگلیسی نداشته باشد) دست نزن
+        bool hasPersian = input.Any(c => c is >= '\u0600' and <= '\u06FF');
+        bool hasLowerLatin = input.Any(c => c is >= 'a' and <= 'z');
+        if (hasPersian && !hasLowerLatin) return input;
+
         if (Regex.IsMatch(input, @"^[\d\s/\.\-:,\+\-\(\)%°Ø±]+$")) return input;
         if (Regex.IsMatch(input, @"^[A-Z0-9\s_\-\./:]+$")) return input; // مثل NORTH یا 1/1000
 
-        // تشخیص الگوی متون SHX فارسی (وجود کاراکترهای خاص یا ترکیبات کیبورد فارسی مثل nvd–، u£–¢، ©، ±، ¿)
-        const string shxMarkers = "–—£¢©±¿æ»â<>œ";
+        // تشخیص الگوی متون SHX فارسی (Farsi.shx / Khat.shx / Iran.shx)
+        const string shxMarkers = "–—£¢©±¿æ»â<>œŒž›¦«³‹¾¼½°²´µ¶·¸¹º§¨ª¬®¯š‰ˆ˜‚„…†‡•™چ";
         bool hasShxMarker = input.Any(c => shxMarkers.Contains(c)) ||
-                            (input.Contains('-') && input.Any(char.IsLower));
+                            (hasLowerLatin && hasPersian) ||
+                            (input.Contains('-') && hasLowerLatin) ||
+                            (input.Contains('_') && hasLowerLatin);
         if (!hasShxMarker) return input;
 
         var map = new Dictionary<char, char>
         {
-            // حروف استاندارد کیبورد فارسی در فونت‌های Farsi.shx / Khat.shx / Iran.shx
+            // حروف اصلی کیبورد فارسی در فونت‌های Farsi.shx / Khat.shx
             ['a'] = 'ش',
             ['b'] = 'ذ',
             ['c'] = 'ز',
@@ -161,8 +165,12 @@ public static class PersianTextHelper
             ['.'] = 'ن',
             ['>'] = 'ه',
             ['<'] = 'و',
+            ['_'] = 'ـ',
+            ['-'] = 'ا',
+            ['~'] = 'ی',
+            ['`'] = 'پ',
 
-            // کاراکترهای فرم چسبان/پایانی در Khat.shx / Farsi.shx
+            // کاراکترهای فرم چسبان/پایانی در Farsi.shx / Khat.shx
             ['–'] = 'ا',
             ['—'] = 'ا',
             ['£'] = 'م',
@@ -173,6 +181,48 @@ public static class PersianTextHelper
             ['æ'] = 'ه',
             ['»'] = 'ه',
             ['â'] = 'و',
+            ['œ'] = 'خ',
+            ['Œ'] = 'ی',
+            ['ž'] = 'ج',
+            ['›'] = 'ه',
+            ['¦'] = 'س',
+            ['«'] = 'ی',
+            ['³'] = 'ج',
+            ['‹'] = 'س',
+            ['¾'] = 'ک',
+            ['¼'] = 'ن',
+            ['½'] = 'ق',
+            ['°'] = 'ل',
+            ['²'] = 'ح',
+            ['´'] = 'چ',
+            ['µ'] = 'خ',
+            ['¶'] = 'ط',
+            ['·'] = 'ظ',
+            ['¸'] = 'ع',
+            ['¹'] = 'غ',
+            ['º'] = 'ف',
+            ['§'] = 'ش',
+            ['¨'] = 'ص',
+            ['ª'] = 'ذ',
+            ['¬'] = 'ز',
+            ['®'] = 'ژ',
+            ['¯'] = 'ل',
+            ['š'] = 'ش',
+            ['‰'] = 'ت',
+            ['ˆ'] = 'ه',
+            ['˜'] = 'ت',
+            ['‚'] = 'و',
+            ['„'] = 'ن',
+            ['…'] = 'ر',
+            ['†'] = 'ت',
+            ['‡'] = 'ث',
+            ['•'] = 'د',
+            ['™'] = 'م',
+
+            // کاراکترهای کدپیج 1256 که داخل متون SHX توسط ACadSharp نگاشت شده‌اند
+            ['چ'] = 'ی',
+            ['ح'] = 'ظ',
+
             ['K'] = 'م',
             ['E'] = 'ی',
             ['I'] = 'م',
@@ -187,12 +237,7 @@ public static class PersianTextHelper
             ['P'] = 'پ',
             ['C'] = 'چ',
             ['V'] = 'ر',
-            ['L'] = 'م',
-
-            ['-'] = 'ا',
-            ['œ'] = 'خ',
-            ['~'] = 'ی',
-            ['`'] = 'پ',
+            ['L'] = 'م'
         };
 
         var sb = new StringBuilder(input.Length);
@@ -206,7 +251,6 @@ public static class PersianTextHelper
 
         return sb.ToString();
     }
-
 
     private static string TryFixWindows1256Mojibake(string input)
     {

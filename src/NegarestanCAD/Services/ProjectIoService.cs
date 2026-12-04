@@ -302,7 +302,7 @@ public static class ProjectIoService
         }
 
         // چندضلعی محدوده
-        if (points.Count >= 3)
+        if (metrics.IsPolygonClosed && points.Count >= 3)
         {
             var coordList = points
                 .Concat(new[] { points[0] })
@@ -315,6 +315,17 @@ public static class ProjectIoService
                     new XElement(ns + "outerBoundaryIs",
                         new XElement(ns + "LinearRing",
                             new XElement(ns + "coordinates", string.Join(" ", coordList)))))));
+        }
+        else if (points.Count >= 2)
+        {
+            var coordList = points
+                .Select(p => string.Format(CultureInfo.InvariantCulture, "{0:F8},{1:F8},0", p.Longitude, p.Latitude));
+
+            docElem.Add(new XElement(ns + "Placemark",
+                new XElement(ns + "name", $"{projectTitle} - طول مسیر {metrics.GroundPerimeterMeters:N2} متر"),
+                new XElement(ns + "styleUrl", "#parcelStyle"),
+                new XElement(ns + "LineString",
+                    new XElement(ns + "coordinates", string.Join(" ", coordList)))));
         }
 
         var kml = new XDocument(new XDeclaration("1.0", "UTF-8", null),

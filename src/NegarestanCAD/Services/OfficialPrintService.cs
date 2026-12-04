@@ -52,7 +52,6 @@ public static class OfficialPrintService
         };
 
         TextElement.SetFontFamily(root, App.PersianFontFamily);
-        TextElement.SetFontFamily(root, App.PersianFontFamily);
         TextElement.SetForeground(root, new SolidColorBrush(Color.FromRgb(15, 23, 42)));
 
         var outerFrame = new Border
@@ -143,7 +142,6 @@ public static class OfficialPrintService
         double fallbackLat,
         double fallbackLon)
     {
-        // اگر فایل CAD باز نشده باشد و حالت Both انتخاب شده باشد، یا حالت SatelliteOnly باشد
         PrintMapMode effectiveMode = settings.MapMode;
         if (effectiveMode == PrintMapMode.BothSideBySide && (cadModel == null || !cadModel.HasGeometry) && !settings.IncludeDwgUnderlay)
             effectiveMode = PrintMapMode.SatelliteOnly;
@@ -435,20 +433,41 @@ public static class OfficialPrintService
         };
 
         var sumStack = new StackPanel();
-        sumStack.Children.Add(new TextBlock
+        if (metrics.IsPolygonClosed)
         {
-            Text = $"مساحت کل ({areaKind}):  {PersianTextHelper.FormatNumber(area, 2, persianDigits)} مترمربع   ({PersianTextHelper.FormatPlainNumber(hectares, 4, persianDigits)} هکتار)",
-            FontSize = 11,
-            FontWeight = FontWeights.Bold,
-            Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
-        });
-        sumStack.Children.Add(new TextBlock
+            sumStack.Children.Add(new TextBlock
+            {
+                Text = $"مساحت کل ({areaKind}):  {PersianTextHelper.FormatNumber(area, 2, persianDigits)} مترمربع   ({PersianTextHelper.FormatPlainNumber(hectares, 4, persianDigits)} هکتار)",
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+            });
+            sumStack.Children.Add(new TextBlock
+            {
+                Text = $"محیط کل: {PersianTextHelper.FormatNumber(perim, 2, persianDigits)} متر   |   ضریب مقیاس UTM: {PersianTextHelper.FormatPlainNumber(metrics.AverageScaleFactor, 6, persianDigits)}   |   مساحت مسطح UTM: {PersianTextHelper.FormatNumber(metrics.PlanarAreaSqMeters, 2, persianDigits)} مترمربع",
+                FontSize = 9.5,
+                Margin = new Thickness(0, 3, 0, 0),
+                Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85))
+            });
+        }
+        else
         {
-            Text = $"محیط کل: {PersianTextHelper.FormatNumber(perim, 2, persianDigits)} متر   |   ضریب مقیاس UTM: {PersianTextHelper.FormatPlainNumber(metrics.AverageScaleFactor, 6, persianDigits)}   |   مساحت مسطح UTM: {PersianTextHelper.FormatNumber(metrics.PlanarAreaSqMeters, 2, persianDigits)} مترمربع",
-            FontSize = 9.5,
-            Margin = new Thickness(0, 3, 0, 0),
-            Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85))
-        });
+            sumStack.Children.Add(new TextBlock
+            {
+                Text = $"طول کل مسیر ({areaKind}):  {PersianTextHelper.FormatNumber(perim, 2, persianDigits)} متر   ({PersianTextHelper.FormatPlainNumber(perim / 1000.0, 3, persianDigits)} کیلومتر)",
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+            });
+            sumStack.Children.Add(new TextBlock
+            {
+                Text = $"طول مسطح UTM: {PersianTextHelper.FormatNumber(metrics.PlanarPerimeterMeters, 2, persianDigits)} متر   |   ضریب مقیاس UTM: {PersianTextHelper.FormatPlainNumber(metrics.AverageScaleFactor, 6, persianDigits)}   |   حالت: مسیر باز (بدون محاسبه مساحت)",
+                FontSize = 9.5,
+                Margin = new Thickness(0, 3, 0, 0),
+                Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85))
+            });
+        }
+
         if (!string.IsNullOrWhiteSpace(settings.Notes))
         {
             sumStack.Children.Add(new TextBlock
@@ -678,10 +697,18 @@ public static class OfficialPrintService
                 maxX = _points.Max(p => p.Easting);
                 maxY = _points.Max(p => p.Northing);
 
-                double dx = Math.Max(15.0, maxX - minX);
-                double dy = Math.Max(15.0, maxY - minY);
-                minX -= dx * 0.22; maxX += dx * 0.22;
-                minY -= dy * 0.22; maxY += dy * 0.22;
+                if (_points.Count == 1 || (maxX - minX < 1e-6 && maxY - minY < 1e-6))
+                {
+                    minX -= 45.0; maxX += 45.0;
+                    minY -= 45.0; maxY += 45.0;
+                }
+                else
+                {
+                    double dx = Math.Max(20.0, maxX - minX);
+                    double dy = Math.Max(20.0, maxY - minY);
+                    minX -= dx * 0.25; maxX += dx * 0.25;
+                    minY -= dy * 0.25; maxY += dy * 0.25;
+                }
             }
             else if (_cad != null && _cad.HasGeometry)
             {
@@ -718,7 +745,7 @@ public static class OfficialPrintService
                         {
                             if (loop.Count < 3) continue;
                             var sPts = loop.Select(p => W2S(p.X, p.Y)).ToArray();
-                            if (sPts.All(p => p.X < -60 || p.X > w + 60 || p.Y < -60 || p.Y > h + 60)) continue;
+                            if (sPts.Max(p => p.X) < -20 || sPts.Min(p => p.X) > w + 20 || sPts.Max(p => p.Y) < -20 || sPts.Min(p => p.Y) > h + 20) continue;
                             ctx.BeginFigure(sPts[0], true, true);
                             ctx.PolyLineTo(sPts.Skip(1).ToArray(), false, false);
                             hasLoop = true;
@@ -736,7 +763,7 @@ public static class OfficialPrintService
                 {
                     if (poly.Points.Count < 2 || !visibleLayers.Contains(poly.LayerName)) continue;
                     var pts = poly.Points.Select(p => W2S(p.X, p.Y)).ToArray();
-                    if (pts.All(p => p.X < -50 || p.X > w + 50 || p.Y < -50 || p.Y > h + 50)) continue;
+                    if (pts.Max(p => p.X) < -20 || pts.Min(p => p.X) > w + 20 || pts.Max(p => p.Y) < -20 || pts.Min(p => p.Y) > h + 20) continue;
 
                     Pen pen = _settings.GrayscaleDwgUnderlay
                         ? grayPen
@@ -761,11 +788,11 @@ public static class OfficialPrintService
                     var geo = new StreamGeometry();
                     using (var ctx = geo.Open())
                     {
-                        ctx.BeginFigure(sPts[0], sPts.Count >= 3, sPts.Count >= 3);
+                        ctx.BeginFigure(sPts[0], _metrics.IsPolygonClosed, _metrics.IsPolygonClosed);
                         ctx.PolyLineTo(sPts.Skip(1).ToList(), true, true);
                     }
                     geo.Freeze();
-                    dc.DrawGeometry(sPts.Count >= 3 ? new SolidColorBrush(Color.FromArgb(40, 2, 132, 199)) : null,
+                    dc.DrawGeometry(_metrics.IsPolygonClosed ? new SolidColorBrush(Color.FromArgb(40, 2, 132, 199)) : null,
                         new Pen(new SolidColorBrush(Color.FromRgb(185, 28, 28)), 2.0), geo);
                 }
 
@@ -891,11 +918,11 @@ public static class OfficialPrintService
                     var geo = new StreamGeometry();
                     using (var ctx = geo.Open())
                     {
-                        ctx.BeginFigure(sPts[0], sPts.Count >= 3, sPts.Count >= 3);
+                        ctx.BeginFigure(sPts[0], _metrics.IsPolygonClosed, _metrics.IsPolygonClosed);
                         ctx.PolyLineTo(sPts.Skip(1).ToList(), true, true);
                     }
                     geo.Freeze();
-                    dc.DrawGeometry(sPts.Count >= 3 ? new SolidColorBrush(Color.FromArgb(65, 14, 165, 233)) : null,
+                    dc.DrawGeometry(_metrics.IsPolygonClosed ? new SolidColorBrush(Color.FromArgb(65, 14, 165, 233)) : null,
                         new Pen(new SolidColorBrush(Color.FromRgb(250, 204, 21)), 2.2), geo);
                 }
 

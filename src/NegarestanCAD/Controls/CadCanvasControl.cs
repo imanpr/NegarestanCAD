@@ -341,7 +341,11 @@ public class CadCanvasControl : FrameworkElement
             }
             else if (ToolMode == CanvasToolMode.Ruler)
             {
-                if (_measurePoints.Count >= 2) _measurePoints.Clear();
+                if (e.ClickCount == 2)
+                {
+                    ClearMeasurements();
+                    return;
+                }
                 _measurePoints.Add(target);
                 UpdateMeasurementText();
                 InvalidateVisual();
@@ -527,14 +531,24 @@ public class CadCanvasControl : FrameworkElement
 
     private void UpdateMeasurementText()
     {
-        if (ToolMode == CanvasToolMode.Ruler && _measurePoints.Count == 2)
+        if (ToolMode == CanvasToolMode.Ruler && _measurePoints.Count >= 2)
         {
-            double dx = _measurePoints[1].X - _measurePoints[0].X;
-            double dy = _measurePoints[1].Y - _measurePoints[0].Y;
-            double dist = Math.Sqrt(dx * dx + dy * dy);
-            double az = Math.Atan2(dx, dy) * 180.0 / Math.PI;
-            if (az < 0) az += 360.0;
-            MeasurementUpdated?.Invoke($"خط‌کش آزاد: فاصله = {PersianTextHelper.FormatNumber(dist, 3, UsePersianDigits)} متر | آزیموت = {PersianTextHelper.FormatPlainNumber(az, 2, UsePersianDigits)}°");
+            double totalDist = 0;
+            double lastDist = 0;
+            double lastAz = 0;
+
+            for (int i = 0; i < _measurePoints.Count - 1; i++)
+            {
+                double dx = _measurePoints[i + 1].X - _measurePoints[i].X;
+                double dy = _measurePoints[i + 1].Y - _measurePoints[i].Y;
+                lastDist = Math.Sqrt(dx * dx + dy * dy);
+                totalDist += lastDist;
+                lastAz = Math.Atan2(dx, dy) * 180.0 / Math.PI;
+                if (lastAz < 0) lastAz += 360.0;
+            }
+
+            MeasurementUpdated?.Invoke(
+                $"خط‌کش چندنقطه‌ای ({_measurePoints.Count} نقطه): مجموع = {PersianTextHelper.FormatNumber(totalDist, 2, UsePersianDigits)} متر | آخرین ضلع = {PersianTextHelper.FormatNumber(lastDist, 2, UsePersianDigits)} متر | آزیموت = {PersianTextHelper.FormatPlainNumber(lastAz, 1, UsePersianDigits)}°  (Esc = پاک‌سازی)");
         }
         else if (ToolMode == CanvasToolMode.AngleMeasure && _measurePoints.Count == 3)
         {
@@ -659,16 +673,22 @@ public class CadCanvasControl : FrameworkElement
     {
         if (_cadModel == null) return;
 
-        var penCache = new Dictionary<uint, Pen>();
-        Pen GetPen(RgbColor rgb, bool isDefaultWhite)
+        var penCache = new Dictionary<ulong, Pen>();
+        Pen GetPen(RgbColor rgb, bool isDefaultWhite, CadLinePattern pattern = CadLinePattern.Solid)
         {
             Color c = ResolveThemeColor(rgb, isDefaultWhite);
-            uint key = ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
+            ulong key = ((ulong)pattern << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
             if (!penCache.TryGetValue(key, out var pen))
             {
                 var brush = new SolidColorBrush(c);
                 brush.Freeze();
                 pen = new Pen(brush, 1.0);
+                if (pattern == CadLinePattern.Dashed)
+                    pen.DashStyle = new DashStyle(new double[] { 6, 4 }, 0);
+                else if (pattern == CadLinePattern.DashDot)
+                    pen.DashStyle = new DashStyle(new double[] { 8, 3, 2, 3 }, 0);
+                else if (pattern == CadLinePattern.Dotted)
+                    pen.DashStyle = new DashStyle(new double[] { 1.5, 3 }, 0);
                 pen.Freeze();
                 penCache[key] = pen;
             }
@@ -694,10 +714,10 @@ public class CadCanvasControl : FrameworkElement
                     // الگوی هاشور مورب شبیه ANSI31 اتوکد
                     var dg = new DrawingGroup();
                     dg.Children.Add(new GeometryDrawing(
-                        new SolidColorBrush(Color.FromArgb(40, c.R, c.G, c.B)), null,
+                        new SolidColorBrush(Color.FromArgb(105, c.R, c.G, c.B)), null,
                         new RectangleGeometry(new Rect(0, 0, 8, 8))));
                     dg.Children.Add(new GeometryDrawing(
-                        null, new Pen(new SolidColorBrush(Color.FromArgb(170, c.R, c.G, c.B)), 0.9),
+                        null, new Pen(new SolidColorBrush(Color.FromArgb(215, c.R, c.G, c.B)), 1.0),
                         new LineGeometry(new Point(0, 8), new Point(8, 0))));
                     dg.Freeze();
 
@@ -785,7 +805,7 @@ public class CadCanvasControl : FrameworkElement
                     dc.DrawGeometry(null, widePen, geo);
                 }
                 else
-                    dc.DrawGeometry(null, GetPen(poly.Color, poly.IsDefaultWhite), geo);
+                    dc.DrawGeometry(null, GetPen(poly.Color, poly.IsDefaultWhite, poly.LinePattern), geo);
             }
         }
 
@@ -809,15 +829,22 @@ public class CadCanvasControl : FrameworkElement
             Color c = ResolveThemeColor(txt.Color, txt.IsDefaultWhite);
             var ft = CreateFormattedText(txt.CleanedText, Math.Clamp(pxHeight, 7.0, 48.0), c, FontWeights.Normal);
 
+            double drawX = txt.HorizontalAlign switch
+            {
+                CadTextAlign.Right => p.X - ft.Width,
+                CadTextAlign.Center => p.X - ft.Width * 0.5,
+                _ => p.X
+            };
+
             if (Math.Abs(txt.RotationDegrees) > 0.5)
             {
                 dc.PushTransform(new RotateTransform(-txt.RotationDegrees, p.X, p.Y));
-                dc.DrawText(ft, new Point(p.X, p.Y - ft.Height));
+                dc.DrawText(ft, new Point(drawX, p.Y - ft.Height));
                 dc.Pop();
             }
             else
             {
-                dc.DrawText(ft, new Point(p.X, p.Y - ft.Height));
+                dc.DrawText(ft, new Point(drawX, p.Y - ft.Height));
             }
         }
     }
@@ -834,12 +861,12 @@ public class CadCanvasControl : FrameworkElement
             var geo = new StreamGeometry();
             using (var ctx = geo.Open())
             {
-                ctx.BeginFigure(screenPts[0], isFilled: screenPts.Count >= 3, isClosed: screenPts.Count >= 3);
+                ctx.BeginFigure(screenPts[0], isFilled: _metrics.IsPolygonClosed, isClosed: _metrics.IsPolygonClosed);
                 ctx.PolyLineTo(screenPts.Skip(1).ToList(), true, true);
             }
             geo.Freeze();
 
-            Brush? fill = screenPts.Count >= 3
+            Brush? fill = _metrics.IsPolygonClosed
                 ? new SolidColorBrush(_metrics.HasSelfIntersection
                     ? Color.FromArgb(55, 239, 68, 68)
                     : Color.FromArgb(48, 14, 165, 233))
@@ -906,17 +933,30 @@ public class CadCanvasControl : FrameworkElement
     {
         if (_measurePoints.Count == 0) return;
 
-        var pen = new Pen(new SolidColorBrush(Color.FromRgb(34, 197, 94)), 2.0)
+        var pen = new Pen(new SolidColorBrush(Color.FromRgb(34, 197, 94)), 2.2)
         {
             DashStyle = DashStyles.Dash
         };
 
         var screenPts = _measurePoints.Select(p => WorldToScreen(p.X, p.Y)).ToList();
         for (int i = 0; i < screenPts.Count - 1; i++)
+        {
             dc.DrawLine(pen, screenPts[i], screenPts[i + 1]);
 
+            // نمایش طول هر ضلع روی وسط آن در حالت خط‌کش
+            if (ToolMode == CanvasToolMode.Ruler)
+            {
+                double dx = _measurePoints[i + 1].X - _measurePoints[i].X;
+                double dy = _measurePoints[i + 1].Y - _measurePoints[i].Y;
+                double segLen = Math.Sqrt(dx * dx + dy * dy);
+                var mid = new Point((screenPts[i].X + screenPts[i + 1].X) * 0.5, (screenPts[i].Y + screenPts[i + 1].Y) * 0.5);
+                DrawBadge(dc, mid, $"{PersianTextHelper.FormatNumber(segLen, 2, UsePersianDigits)} m",
+                    Color.FromArgb(220, 6, 78, 59), Color.FromRgb(167, 243, 208), 10.5);
+            }
+        }
+
         if (_hasMousePosition &&
-            ((ToolMode == CanvasToolMode.Ruler && _measurePoints.Count == 1) ||
+            ((ToolMode == CanvasToolMode.Ruler && _measurePoints.Count >= 1) ||
              (ToolMode == CanvasToolMode.AngleMeasure && _measurePoints.Count is 1 or 2)))
         {
             Point liveEnd = _activeSnap.HasValue ? WorldToScreen(_activeSnap.Value.X, _activeSnap.Value.Y) : _currentMouseScreen;

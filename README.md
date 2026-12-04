@@ -6,14 +6,22 @@
 
 توسعه یافته توسط **شهرداری بریس** — **ایمان پرهیزکار** (سال 1405)
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%20(.NET%208%20WPF)-0EA5E9)](https://dotnet.microsoft.com/)
-[![License](https://img.shields.io/badge/License-MIT-10B981)](LICENSE)
-[![Version](https://img.shields.io/badge/Release-v1.4.0-6366F1)](#)
+[[https://img.shields.io/badge/Platform-Windows%20(.NET%208%20WPF]-0EA5E9)](https://dotnet.microsoft.com/)
+[[https://img.shields.io/badge/License-MIT-10B981]](LICENSE)
+[[https://img.shields.io/badge/Release-v1.4.0-6366F1]](https://github.com/imanpr/NegarestanCAD/releases/tag/v1.4.0)
+[[https://img.shields.io/badge/دانلود%20مستقیم%20نصاب%20ویندوز-v1.4.0%20Setup.exe-16A34A]](https://github.com/imanpr/NegarestanCAD/releases/download/v1.4.0/NegarestanCAD-v1.4.0-Setup.exe)
 
 ---
 
-![نمای اصلی نگارستان کَد](docs/screenshot-main.png)
-![نمای پیش نمایش پرینت نگارستان کَد](docs/screenshot-print.png)
+[docs/screenshot-main.png]
+[docs/screenshot-print.png]
+
+## دانلود مستقیم (ویندوز 64 بیتی)
+
+- **نسخه نصبی استاندارد (پیشنهادی):** [دانلود مستقیم NegarestanCAD-v1.4.0-Setup.exe](https://github.com/imanpr/NegarestanCAD/releases/download/v1.4.0/NegarestanCAD-v1.4.0-Setup.exe) *(شامل شورت‌کات دسکتاپ/استارت و ثبت خودکار فایل‌های `.cadproj`)*
+- **نسخه پرتابل بدون نیاز به نصب (ZIP):** [دانلود مستقیم NegarestanCAD-v1.4.0-win-x64.zip](https://github.com/imanpr/NegarestanCAD/releases/download/v1.4.0/NegarestanCAD-v1.4.0-win-x64.zip)
+
+---
 
 ## ویژگی‌های جدید نسخه 1.4.0
 
@@ -56,14 +64,17 @@
 
 ## نصب و اجرا
 
-### ۱. دانلود نسخه آماده
-از بخش **Releases** فایل فشرده `NegarestanCAD-v1.4.0-win-x64.zip` را دانلود، استخراج و `NegarestanCAD.exe` را اجرا کنید.
+### ۱. نصب سریع روی ویندوز (توصیه‌شده)
+فایل نصبی [NegarestanCAD-v1.4.0-Setup.exe](https://github.com/imanpr/NegarestanCAD/releases/download/v1.4.0/NegarestanCAD-v1.4.0-Setup.exe) را دانلود و اجرا کنید.
 
-### ۲. بیلد از سورس‌کد
+### ۲. اجرای نسخه پرتابل (بدون نصب)
+فایل [NegarestanCAD-v1.4.0-win-x64.zip](https://github.com/imanpr/NegarestanCAD/releases/download/v1.4.0/NegarestanCAD-v1.4.0-win-x64.zip) را دانلود، استخراج و `NegarestanCAD.exe` را اجرا کنید.
+
+### ۳. بیلد از سورس‌کد
 پیش‌نیاز: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) یا Visual Studio 2022
 
 ```bat
-git clone https://github.com/imanpr/NegarestanCAD.git
+git clone [https://github.com/imanpr/NegarestanCAD.git](https://github.com/imanpr/NegarestanCAD.git)
 cd NegarestanCAD
 build.bat
 ```

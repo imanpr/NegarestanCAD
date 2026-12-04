@@ -6,21 +6,15 @@
 
 توسعه یافته توسط **شهرداری بریس** — **ایمان پرهیزکار** (سال 1405)
 
-&lt;p&gt;
-  &lt;a href=&quot;https://dotnet.microsoft.com/&quot;&gt;&lt;img src=&quot;https://www.google.com/search?q=https://img.shields.io/badge/Platform-Windows%2520(.NET%25208%2520WPF)-0EA5E9&quot; alt=&quot;Platform&quot; /&gt;&lt;/a&gt;
-  &lt;a href=&quot;LICENSE&quot;&gt;&lt;img src=&quot;https://img.shields.io/badge/License-MIT-10B981&quot; alt=&quot;License&quot; /&gt;&lt;/a&gt;
-  &lt;a href=&quot;https://www.google.com/search?q=https://github.com/imanpr/NegarestanCAD/releases/tag/v1.4.0&quot;&gt;&lt;img src=&quot;https://www.google.com/search?q=https://img.shields.io/badge/Release-v1.4.0-6366F1&quot; alt=&quot;Release v1.4.0&quot; /&gt;&lt;/a&gt;
-  &lt;a href=&quot;https://github.com/imanpr/NegarestanCAD/releases/download/v1.4.0/NegarestanCAD-v1.4.0-Setup.exe&quot;&gt;&lt;img src=&quot;https://www.google.com/search?q=https://img.shields.io/badge/Download-Windows%2520Setup%2520v1.4.0-16A34A&quot; alt=&quot;Download Setup&quot; /&gt;&lt;/a&gt;
-&lt;/p&gt;
+[![Platform](https://img.shields.io/badge/Platform-Windows%20(.NET%208%20WPF)-0EA5E9)](https://dotnet.microsoft.com/)
+[![License](https://img.shields.io/badge/License-MIT-10B981)](LICENSE)
+[![Version](https://img.shields.io/badge/Release-v1.4.0-6366F1)](#)
 
 ---
 
-&lt;p&gt;
-  &lt;img src=&quot;docs/screenshot-main.png&quot; alt=&quot;نمای اصلی نگارستان کَد&quot; width=&quot;100%&quot; /&gt;
-&lt;/p&gt;
-&lt;p&gt;
-  &lt;img src=&quot;docs/screenshot-print.png&quot; alt=&quot;نمای پیش‌نمایش پرینت نگارستان کَد&quot; width=&quot;100%&quot; /&gt;
-&lt;/p&gt;
+![نمای اصلی نگارستان کَد](docs/screenshot-main.png)
+![نمای پیش نمایش پرینت نگارستان کَد](docs/screenshot-print.png)
+
 
 ## دانلود مستقیم (ویندوز 64 بیتی)
 

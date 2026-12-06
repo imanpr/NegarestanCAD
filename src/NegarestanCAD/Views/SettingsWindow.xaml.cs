@@ -1,3 +1,4 @@
+using System.Windows.Controls;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -45,14 +46,15 @@ public partial class SettingsWindow : Window
             _ => 0
         };
 
-        CmbSatProvider.SelectedIndex = _settings.DefaultSatelliteProvider switch
+        CmbSatProvider.Items.Clear();
+        int selSat = 0, sIdx = 0;
+        foreach (SatelliteMapProvider p in Enum.GetValues(typeof(SatelliteMapProvider)))
         {
-            SatelliteMapProvider.GoogleHybrid => 0,
-            SatelliteMapProvider.GoogleSatellite => 1,
-            SatelliteMapProvider.EsriWorldImagery => 2,
-            SatelliteMapProvider.OpenStreetMap => 3,
-            _ => 0
-        };
+            CmbSatProvider.Items.Add(new ComboBoxItem { Content = SatelliteTileService.GetProviderDisplayName(p), Tag = p });
+            if (p == _settings.DefaultSatelliteProvider) selSat = sIdx;
+            sIdx++;
+        }
+        CmbSatProvider.SelectedIndex = selSat;
 
         CmbDefaultZone.SelectedItem = Math.Clamp(_settings.DefaultUtmZone, 1, 60);
         TxtDefaultLat.Text = _settings.DefaultMapLatitude.ToString("F7", CultureInfo.InvariantCulture);
@@ -163,13 +165,8 @@ public partial class SettingsWindow : Window
             _ => WorkspaceViewMode.SplitBoth
         };
 
-        _settings.DefaultSatelliteProvider = CmbSatProvider.SelectedIndex switch
-        {
-            1 => SatelliteMapProvider.GoogleSatellite,
-            2 => SatelliteMapProvider.EsriWorldImagery,
-            3 => SatelliteMapProvider.OpenStreetMap,
-            _ => SatelliteMapProvider.GoogleHybrid
-        };
+        if (CmbSatProvider.SelectedItem is ComboBoxItem satCbi && satCbi.Tag is SatelliteMapProvider sp)
+            _settings.DefaultSatelliteProvider = sp;
 
         if (CmbDefaultZone.SelectedItem is int z)
             _settings.DefaultUtmZone = z;

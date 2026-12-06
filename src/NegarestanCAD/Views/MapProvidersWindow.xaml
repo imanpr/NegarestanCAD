@@ -1,0 +1,117 @@
+<Window x:Class="NegarestanCAD.Views.MapProvidersWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="مدیریت منابع و لایه‌های نقشه ماهواره‌ای"
+        Width="720" Height="640"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResizeWithGrip"
+        FlowDirection="RightToLeft"
+        Background="#0F172A" Foreground="#F8FAFC">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#1E293B" CornerRadius="10" Padding="14,10" Margin="0,0,0,12" BorderBrush="#334155" BorderThickness="1">
+            <StackPanel>
+                <TextBlock Text="🛰️ مدیریت سرویس‌دهنده‌های نقشه ماهواره‌ای، آرشیو تاریخی و لایه پهپاد" FontSize="14.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                <TextBlock Text="منابع دلخواه را فعال/غیرفعال کنید، سال آرشیو تاریخی Esri Wayback را انتخاب نمایید یا آدرس لایه سفارشی (XYZ / پهپاد) اضافه کنید." FontSize="11" Foreground="#94A3B8" Margin="0,3,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <!-- کارت ۱: فعال/غیرفعال کردن سرویس‌دهنده‌های داخلی -->
+                <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="۱. سرویس‌دهنده‌های آماده نمایش در نوار ابزار" FontSize="12.5" FontWeight="Bold" Foreground="#E2E8F0" Margin="0,0,0,8"/>
+                        <UniformGrid Columns="2">
+                            <CheckBox x:Name="ChkProvGoogleHybrid" Content="Google ماهواره + برچسب فارسی" Margin="4" Foreground="#E2E8F0"/>
+                            <CheckBox x:Name="ChkProvGoogleSat" Content="Google ماهواره خالص" Margin="4" Foreground="#E2E8F0"/>
+                            <CheckBox x:Name="ChkProvEsri" Content="Esri World Imagery (ماهواره)" Margin="4" Foreground="#E2E8F0"/>
+                            <CheckBox x:Name="ChkProvEsriWayback" Content="Esri Wayback (آرشیو تاریخی)" Margin="4" Foreground="#38BDF8" FontWeight="SemiBold"/>
+                            <CheckBox x:Name="ChkProvBingAerial" Content="Bing Maps ماهواره (مایکروسافت)" Margin="4" Foreground="#E2E8F0"/>
+                            <CheckBox x:Name="ChkProvBingHybrid" Content="Bing Maps ترکیبی (ماهواره + معابر)" Margin="4" Foreground="#E2E8F0"/>
+                            <CheckBox x:Name="ChkProvYandex" Content="Yandex ماهواره (یاندکس)" Margin="4" Foreground="#E2E8F0"/>
+                            <CheckBox x:Name="ChkProvOpenTopo" Content="OpenTopoMap (توپوگرافی و خطوط میزان)" Margin="4" Foreground="#E2E8F0"/>
+                            <CheckBox x:Name="ChkProvOsm" Content="OpenStreetMap (خیابان و معابر)" Margin="4" Foreground="#E2E8F0"/>
+                            <CheckBox x:Name="ChkProvMapbox" Content="Mapbox ماهواره (نیازمند API Key)" Margin="4" Foreground="#FBBF24"/>
+                            <CheckBox x:Name="ChkProvNeshan" Content="نقشه فارسی نشان (نیازمند API Key)" Margin="4" Foreground="#FBBF24"/>
+                            <CheckBox x:Name="ChkProvCustom" Content="لایه سفارشی (پهپاد / XYZ)" Margin="4" Foreground="#34D399" FontWeight="SemiBold"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+
+                <!-- کارت ۲: آرشیو تاریخی Esri Wayback و کلیدهای API -->
+                <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="۲. تنظیم سال آرشیو تاریخی (Esri Wayback) و کلیدهای API" FontSize="12.5" FontWeight="Bold" Foreground="#E2E8F0" Margin="0,0,0,8"/>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="سال تصویر تاریخی Wayback:" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="11.5"/>
+                            <ComboBox x:Name="CmbWaybackYear" Grid.Column="1" Height="30"/>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="کلید API مپ‌باکس (Mapbox):" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="11.5"/>
+                            <TextBox x:Name="TxtMapboxKey" Grid.Column="1" FlowDirection="LeftToRight" Height="28"/>
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="کلید API نقشه نشان (Neshan):" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="11.5"/>
+                            <TextBox x:Name="TxtNeshanKey" Grid.Column="1" FlowDirection="LeftToRight" Height="28"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- کارت ۳: لایه‌های سفارشی (پهپاد / سرور GIS داخلی XYZ) -->
+                <Border Background="#1E293B" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="۳. لایه‌های نقشه سفارشی (عکس هوایی پهپاد / سرور XYZ داخلی)" FontSize="12.5" FontWeight="Bold" Foreground="#34D399" Margin="0,0,0,6"/>
+                        <TextBlock Text="آدرس باید شامل {z}، {x} و {y} (یا {-y} برای TMS) باشد. مثال: https://tiles.mycity.ir/drone/{z}/{x}/{y}.png" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,8"/>
+
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="80"/>
+                                <ColumnDefinition Width="85"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtCustomName" Margin="0,0,6,0" ToolTip="نام لایه (مثلاً عکس پهپاد بریس ۱۴۰۴)"/>
+                            <TextBox x:Name="TxtCustomUrl" Grid.Column="1" FlowDirection="LeftToRight" Margin="0,0,6,0" ToolTip="آدرس XYZ شامل {z}/{x}/{y}"/>
+                            <TextBox x:Name="TxtCustomMaxZoom" Grid.Column="2" Text="20" FlowDirection="LeftToRight" Margin="0,0,6,0" ToolTip="حداکثر زوم"/>
+                            <Button x:Name="BtnAddCustom" Grid.Column="3" Content="➕ افزودن" Click="BtnAddCustom_Click" Background="#059669" Foreground="White" FontWeight="Bold"/>
+                        </Grid>
+
+                        <ListBox x:Name="LstCustomProviders" Height="110" Background="#0F172A" BorderBrush="#334155" Foreground="#E2E8F0" Margin="0,4,0,6"/>
+
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="BtnSetActiveCustom" Content="⭐ انتخاب به عنوان لایه سفارشی فعال" Click="BtnSetActiveCustom_Click" Padding="10,4" Margin="0,0,8,0"/>
+                            <Button x:Name="BtnDeleteCustom" Content="🗑️ حذف لایه انتخابی" Click="BtnDeleteCustom_Click" Padding="10,4" Background="#991B1B" Foreground="White"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
+            <Button x:Name="BtnSaveMaps" Content="💾 ذخیره و اعمال تغییرات" Click="BtnSaveMaps_Click" Padding="16,7" Background="#0284C7" Foreground="White" FontWeight="Bold" Margin="0,0,8,0" IsDefault="true"/>
+            <Button Content="انصراف" IsCancel="True" Padding="14,7"/>
+        </StackPanel>
+    </Grid>
+</Window>

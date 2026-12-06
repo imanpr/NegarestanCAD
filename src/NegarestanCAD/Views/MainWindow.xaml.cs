@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private PrintSettings _printSettings = new();
     private AppSettings _appSettings = new();
     private string? _currentProjectPath;
+    private bool _hasUnsavedChanges;
     private LandUseMatchInfo? _lastLandUseMatch;
 
     private WorkspaceViewMode _currentViewMode = WorkspaceViewMode.SplitBoth;
@@ -73,7 +74,16 @@ public partial class MainWindow : Window
         CadCanvas.PolylinePickedFromDwg += CadCanvas_PolylinePickedFromDwg;
         CadCanvas.FeatureSelectedByClick += SelectFeatureById;
         CadCanvas.DimensionCreated += OnDimensionCreated;
+        CadCanvas.DimensionSelected += OnDimensionSelected;
+        CadCanvas.DimensionOffsetDragged += OnDimensionOffsetDragged;
+        CadCanvas.DimensionDeleteRequested += DeleteDimensionById;
+        CadCanvas.ClearAllDimensionsRequested += ClearAllDimensionsOnly;
         CadCanvas.PinClickedToAdd += CadCanvas_PinClickedToAdd;
+        CadCanvas.PinSelected += OnPinSelected;
+        CadCanvas.PinDragged += OnPinDragged;
+        CadCanvas.PinEditRequested += EditPinById;
+        CadCanvas.PinDeleteRequested += DeletePinById;
+        CadCanvas.ClearAllPinsRequested += ClearAllPinsOnly;
         CadCanvas.LandUseInspected += CadCanvas_LandUseInspected;
 
         // اتصال رویدادهای نقشه ماهواره‌ای
@@ -85,9 +95,19 @@ public partial class MainWindow : Window
         SatelliteMap.ViewportChanged += SatelliteMap_ViewportChanged;
         SatelliteMap.FeatureSelectedByClick += SelectFeatureById;
         SatelliteMap.DimensionCreated += OnDimensionCreated;
+        SatelliteMap.DimensionSelected += OnDimensionSelected;
+        SatelliteMap.DimensionOffsetDragged += OnDimensionOffsetDragged;
+        SatelliteMap.DimensionDeleteRequested += DeleteDimensionById;
+        SatelliteMap.ClearAllDimensionsRequested += ClearAllDimensionsOnly;
         SatelliteMap.PinClickedToAdd += SatelliteMap_PinClickedToAdd;
+        SatelliteMap.PinSelected += OnPinSelected;
+        SatelliteMap.PinDragged += OnPinDragged;
+        SatelliteMap.PinEditRequested += EditPinById;
+        SatelliteMap.PinDeleteRequested += DeletePinById;
+        SatelliteMap.ClearAllPinsRequested += ClearAllPinsOnly;
 
         _autoSaveTimer.Tick += (_, _) => RunAutoSaveBackup();
+        App.ExternalLaunchReceived += OnExternalLaunchReceived;
 
         ApplyPersistentSettingsToUi();
         SyncActiveFeatureEditors();
@@ -128,6 +148,11 @@ public partial class MainWindow : Window
 
     private void ApplyPersistentSettingsToUi()
     {
+        SatelliteTileService.ApplySettings(_appSettings);
+        RebuildSatProviderCombo();
+        SatelliteMap.EnableDwgSwipeOverlay = _appSettings.EnableDwgSwipeOverlay;
+        SatelliteMap.DwgOverlayOpacity = _appSettings.DwgOverlayOpacity;
+        UpdateSwipeOverlayButtonStyle();
         _printSettings.EngineerOrCompany = string.IsNullOrWhiteSpace(_appSettings.DefaultOrganizationName)
             ? "شهرداری بریس"
             : _appSettings.DefaultOrganizationName;
@@ -178,6 +203,76 @@ public partial class MainWindow : Window
     {
         _undoManager.PushState(_features, _activeFeature?.Id, _dimensions, _pins);
         UpdateUndoRedoButtons();
+        MarkDirty();
+    }
+
+    private void MarkDirty()
+    {
+        if (_isInitializingUi) return;
+        if (!_hasUnsavedChanges)
+        {
+            _hasUnsavedChanges = true;
+            UpdateWindowTitle();
+        }
+    }
+
+    private void UpdateWindowTitle()
+    {
+        string star = _hasUnsavedChanges ? "* " : string.Empty;
+        string name = string.IsNullOrWhiteSpace(_currentProjectPath)
+            ? "پروژه جدید"
+            : Path.GetFileName(_currentProjectPath);
+        Title = $"{star}نگارستان کَد v1.6.0 — {name} | شهرداری بریس";
+    }
+
+    private bool ConfirmSaveIfDirty(string actionLabel)
+    {
+        if (!_hasUnsavedChanges) return true;
+        var res = MessageBox.Show(
+            $"تغییرات ذخیره‌نشده‌ای در پروژه وجود دارد.\nآیا پیش از {actionLabel} مایل به ذخیره آن‌ها هستید؟",
+            "تغییرات ذخیره‌نشده — نگارستان کَد",
+            MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Warning,
+            MessageBoxResult.Yes,
+            MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+
+        if (res == MessageBoxResult.Cancel) return false;
+        if (res == MessageBoxResult.Yes) return SaveProjectSmart(forceSaveAs: false);
+        return true;
+    }
+
+    private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!ConfirmSaveIfDirty("بستن برنامه"))
+        {
+            e.Cancel = true;
+            return;
+        }
+        App.ExternalLaunchReceived -= OnExternalLaunchReceived;
+    }
+
+    private async void OnExternalLaunchReceived(string? filePath)
+    {
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            return;
+
+        string ext = Path.GetExtension(filePath).ToLowerInvariant();
+        if (ext == ".cadproj")
+        {
+            if (!ConfirmSaveIfDirty("باز کردن پروژه جدید")) return;
+            await LoadProjectFromPathAsync(filePath);
+        }
+        else if (ext == ".dwg" || ext == ".dxf")
+        {
+            await LoadCadFromPathAsync(filePath);
+        }
     }
 
     private void UpdateUndoRedoButtons()
@@ -307,10 +402,67 @@ public partial class MainWindow : Window
                 NormalizeFa(f.OwnerName).Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 NormalizeFa(f.ParcelNumber).Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 NormalizeFa(f.PhoneNumber).Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                NormalizeFa(f.LandUse).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                NormalizeFa(f.LandUse).Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                NormalizeFa(f.GroupName).Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                NormalizeFa(f.CaseStatus).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+            filtered = ApplyGroupFilter(filtered);
             LstFeatures.ItemsSource = filtered;
             TxtFeatureSearchCount.Text = $"{filtered.Count} از {_features.Count}";
         }
+    }
+
+    private List<SurveyFeature> ApplyGroupFilter(IEnumerable<SurveyFeature> source)
+    {
+        if (CmbGroupFilter.SelectedItem is not ComboBoxItem cbi || cbi.Tag is not string tag || string.IsNullOrEmpty(tag))
+            return source.ToList();
+        if (tag.StartsWith("GRP:"))
+        {
+            string g = tag.Substring(4);
+            return source.Where(f => string.Equals(f.GroupName?.Trim(), g, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        if (tag.StartsWith("ST:"))
+        {
+            string st = tag.Substring(3);
+            return source.Where(f => string.Equals(f.CaseStatus?.Trim(), st, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        return source.ToList();
+    }
+
+    private void RebuildGroupFilterCombo()
+    {
+        string? prevTag = (CmbGroupFilter.SelectedItem as ComboBoxItem)?.Tag as string;
+        bool prevInit = _isInitializingUi;
+        _isInitializingUi = true;
+        CmbGroupFilter.Items.Clear();
+        CmbGroupFilter.Items.Add(new ComboBoxItem { Content = "فیلتر گروه/وضعیت: همه محدوده‌ها", Tag = "" });
+
+        foreach (var grp in _features.Select(f => f.GroupName?.Trim()).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().OrderBy(s => s))
+            CmbGroupFilter.Items.Add(new ComboBoxItem { Content = $"📁 محله/گروه: {grp}", Tag = $"GRP:{grp}" });
+
+        foreach (var st in _features.Select(f => f.CaseStatus?.Trim()).Where(s => !string.IsNullOrWhiteSpace(s) && s != "نامشخص").Distinct().OrderBy(s => s))
+            CmbGroupFilter.Items.Add(new ComboBoxItem { Content = $"🏷️ وضعیت: {st}", Tag = $"ST:{st}" });
+
+        int sel = 0;
+        if (!string.IsNullOrEmpty(prevTag))
+        {
+            for (int i = 0; i < CmbGroupFilter.Items.Count; i++)
+                if ((CmbGroupFilter.Items[i] as ComboBoxItem)?.Tag as string == prevTag) { sel = i; break; }
+        }
+        CmbGroupFilter.SelectedIndex = sel;
+        _isInitializingUi = prevInit;
+    }
+
+    private void CmbGroupFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializingUi) return;
+        string q = NormalizeFa(TxtFeatureSearch.Text);
+        if (string.IsNullOrWhiteSpace(q))
+        {
+            var filtered = ApplyGroupFilter(_features);
+            LstFeatures.ItemsSource = filtered;
+            TxtFeatureSearchCount.Text = filtered.Count == _features.Count ? $"{_features.Count} مورد" : $"{filtered.Count} از {_features.Count}";
+        }
+        else RefreshFeatureFilter();
     }
 
     private void TxtFeatureSearch_TextChanged(object sender, TextChangedEventArgs e) => RefreshFeatureFilter();
@@ -429,29 +581,54 @@ public partial class MainWindow : Window
             ? _activeFeature.Metrics.GroundAreaSqMeters
             : _activeFeature.Metrics.PlanarAreaSqMeters;
 
-        var win = new SplitParcelWindow(_activeFeature.Name, totalArea) { Owner = this };
+        var win = new SplitParcelWindow(_activeFeature.Name, totalArea, _activeFeature.Points) { Owner = this };
         if (win.ShowDialog() != true) return;
 
-        var split = GeometryAnalysisService.SplitPolygonByArea(
-            _activeFeature.Points, win.TargetAreaSqMeters, win.CutAngleDegrees, _appSettings.UseGroundMeasurements);
-        if (split == null)
+        var pieces = new List<List<WorldPoint>>();
+        if (win.SplitMode == ParcelSplitMode.CustomArea)
         {
-            MessageBox.Show("امکان افراز با مساحت و زاویه انتخاب‌شده وجود ندارد. لطفاً جهت برش یا مساحت را تغییر دهید.", "خطای افراز", MessageBoxButton.OK, MessageBoxImage.Warning);
+            var split = GeometryAnalysisService.SplitPolygonByArea(
+                _activeFeature.Points, win.TargetAreaSqMeters, win.CutAngleDegrees, _appSettings.UseGroundMeasurements);
+            if (split != null) { pieces.Add(split.PartA); pieces.Add(split.PartB); }
+        }
+        else
+        {
+            var worldPoly = _activeFeature.Points.Select(p => new WorldPoint(p.Easting, p.Northing)).ToList();
+            pieces = win.SplitMode == ParcelSplitMode.TwoAxisGrid
+                ? GeometryAnalysisService.SplitPolygonGrid(worldPoly, win.GridRows, win.GridCols, win.CutAngleDegrees)
+                : GeometryAnalysisService.SplitPolygonIntoEqualParts(worldPoly, win.EqualPartsCount, win.CutAngleDegrees);
+        }
+
+        if (pieces.Count < 2)
+        {
+            MessageBox.Show("امکان افراز با تنظیمات انتخاب‌شده وجود ندارد. لطفاً جهت برش یا تعداد قطعات را تغییر دهید.", "خطای افراز", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         RecordUndoSnapshot();
-        var f1 = BuildFeatureFromWorldPoints($"{_activeFeature.Name} (قطعه ۱)", split.PartA, _features.Count);
-        var f2 = BuildFeatureFromWorldPoints($"{_activeFeature.Name} (قطعه ۲)", split.PartB, _features.Count + 1);
-        _activeFeature.IsVisible = false;
-        _features.Add(f1);
-        _features.Add(f2);
-        _activeFeature = f1;
-        RefreshFeatureFilter();
-        LstFeatures.SelectedItem = f1;
-        SyncActiveFeatureEditors();
+        var src = _activeFeature;
+        src.IsVisible = false;
+        SurveyFeature? firstCreated = null;
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            var nf = BuildFeatureFromWorldPoints($"{src.Name} (قطعه {i + 1})", pieces[i], _features.Count);
+            nf.OwnerName = src.OwnerName;
+            nf.LandUse = src.LandUse;
+            nf.GroupName = src.GroupName;
+            nf.CaseStatus = src.CaseStatus;
+            _features.Add(nf);
+            firstCreated ??= nf;
+        }
+
+        if (firstCreated != null)
+        {
+            _activeFeature = firstCreated;
+            RefreshFeatureFilter();
+            LstFeatures.SelectedItem = firstCreated;
+            SyncActiveFeatureEditors();
+        }
         RecalculateAndRefresh(recalculateAllFeatures: true);
-        TxtStatusMeasure.Text = $"✓ افراز انجام شد: قطعه ۱ = {split.AreaASqMeters:N2} m² | قطعه ۲ = {split.AreaBSqMeters:N2} m²";
+        TxtStatusMeasure.Text = $"✓ افراز با موفقیت به {pieces.Count} قطعه انجام شد (زاویه {win.CutAngleDegrees:0.#}° — Ctrl+Z برای بازگشت)";
     }
 
     private SurveyFeature BuildFeatureFromWorldPoints(string name, IReadOnlyList<WorldPoint> pts, int colorIdx)
@@ -563,16 +740,98 @@ public partial class MainWindow : Window
 
     #region دایمنشن، پین یادداشت، یافتن کاربری، پیست گوگل‌مپ و حریم‌گذاری
 
+    private string? _selectedDimensionId;
+    private string? _selectedPinId;
+
     private void OnDimensionCreated(double x1, double y1, double x2, double y2, double offset)
     {
         RecordUndoSnapshot();
-        _dimensions.Add(new CadDimensionItem
+        var item = new CadDimensionItem
         {
             X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, OffsetDistance = offset,
             UtmZone = ActiveUtmZone, IsNorthernHemisphere = ActiveIsNorthern
-        });
+        };
+        _dimensions.Add(item);
         RefreshMapAndSummaryState();
-        TxtStatusMeasure.Text = $"✓ دایمنشن ثبت شد ({Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)):N2} متر)";
+        TxtStatusMeasure.Text = $"✓ دایمنشن ثبت شد ({item.PlanarDistance:N2} متر) — برای حذف روی آن کلیک راست کنید یا در حالت جابجایی انتخاب و Delete بزنید";
+    }
+
+    private void OnDimensionSelected(string? dimId)
+    {
+        _selectedDimensionId = dimId;
+        CadCanvas.SelectedDimensionId = dimId;
+        SatelliteMap.SelectedDimensionId = dimId;
+        CadCanvas.InvalidateVisual();
+        SatelliteMap.InvalidateVisual();
+        if (!string.IsNullOrEmpty(dimId))
+        {
+            var d = _dimensions.FirstOrDefault(x => x.Id == dimId);
+            if (d != null)
+                TxtStatusMeasure.Text = $"دایمنشن انتخاب شد ({d.PlanarDistance:N2} متر) — کلید Delete یا کلیک راست برای حذف";
+        }
+    }
+
+    private void OnPinSelected(string? pinId)
+    {
+        _selectedPinId = pinId;
+        CadCanvas.SelectedPinId = pinId;
+        SatelliteMap.SelectedPinId = pinId;
+        CadCanvas.InvalidateVisual();
+        SatelliteMap.InvalidateVisual();
+        if (!string.IsNullOrEmpty(pinId))
+        {
+            var p = _pins.FirstOrDefault(x => x.Id == pinId);
+            if (p != null)
+                TxtStatusMeasure.Text = $"پین «{p.Title}» انتخاب شد — کلید Delete یا کلیک راست برای حذف";
+        }
+    }
+
+    private void DeleteDimensionById(string dimId)
+    {
+        var idx = _dimensions.FindIndex(d => d.Id == dimId);
+        if (idx < 0) return;
+        RecordUndoSnapshot();
+        _dimensions.RemoveAt(idx);
+        if (_selectedDimensionId == dimId) OnDimensionSelected(null);
+        RefreshMapAndSummaryState();
+        TxtStatusMeasure.Text = "🗑️ دایمنشن حذف شد (Ctrl+Z برای بازگشت)";
+    }
+
+    private void ClearAllDimensionsOnly()
+    {
+        if (_dimensions.Count == 0) return;
+        if (MessageBox.Show($"همه {_dimensions.Count} دایمنشن روی نقشه حذف شوند؟", "حذف دایمنشن‌ها",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        RecordUndoSnapshot();
+        _dimensions.Clear();
+        OnDimensionSelected(null);
+        RefreshMapAndSummaryState();
+        TxtStatusMeasure.Text = "🧹 همه دایمنشن‌ها پاک شدند (Ctrl+Z برای بازگشت)";
+    }
+
+    private void DeletePinById(string pinId)
+    {
+        var idx = _pins.FindIndex(p => p.Id == pinId);
+        if (idx < 0) return;
+        RecordUndoSnapshot();
+        _pins.RemoveAt(idx);
+        if (_selectedPinId == pinId) OnPinSelected(null);
+        RefreshMapAndSummaryState();
+        TxtStatusMeasure.Text = "🗑️ پین حذف شد (Ctrl+Z برای بازگشت)";
+    }
+
+    private void ClearAllPinsOnly()
+    {
+        if (_pins.Count == 0) return;
+        if (MessageBox.Show($"همه {_pins.Count} پین روی نقشه حذف شوند؟", "حذف پین‌ها",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        RecordUndoSnapshot();
+        _pins.Clear();
+        OnPinSelected(null);
+        RefreshMapAndSummaryState();
+        TxtStatusMeasure.Text = "🧹 همه پین‌ها پاک شدند (Ctrl+Z برای بازگشت)";
     }
 
     private void CadCanvas_PinClickedToAdd(double wx, double wy)
@@ -858,16 +1117,35 @@ public partial class MainWindow : Window
         SatelliteMap.InvalidateVisual();
     }
 
+    private void RebuildSatProviderCombo()
+    {
+        bool prev = _isInitializingUi;
+        _isInitializingUi = true;
+        var disabled = new HashSet<string>(_appSettings.DisabledProviders ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+        CmbSatProviderToolbar.Items.Clear();
+        int selIdx = 0;
+        int idx = 0;
+        foreach (SatelliteMapProvider p in Enum.GetValues(typeof(SatelliteMapProvider)))
+        {
+            if (disabled.Contains(p.ToString())) continue;
+            CmbSatProviderToolbar.Items.Add(new ComboBoxItem
+            {
+                Content = SatelliteTileService.GetProviderDisplayName(p),
+                Tag = p
+            });
+            if (p == _appSettings.DefaultSatelliteProvider) selIdx = idx;
+            idx++;
+        }
+        if (CmbSatProviderToolbar.Items.Count > 0)
+            CmbSatProviderToolbar.SelectedIndex = selIdx;
+        _isInitializingUi = prev;
+    }
+
     private void CmbSatProviderToolbar_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializingUi) return;
-        var provider = CmbSatProviderToolbar.SelectedIndex switch
-        {
-            1 => SatelliteMapProvider.GoogleSatellite,
-            2 => SatelliteMapProvider.EsriWorldImagery,
-            3 => SatelliteMapProvider.OpenStreetMap,
-            _ => SatelliteMapProvider.GoogleHybrid
-        };
+        if (CmbSatProviderToolbar.SelectedItem is not ComboBoxItem cbi || cbi.Tag is not SatelliteMapProvider provider)
+            return;
         SatelliteMap.Provider = provider;
         _printSettings.SatelliteProvider = provider;
         _appSettings.DefaultSatelliteProvider = provider;
@@ -937,6 +1215,7 @@ public partial class MainWindow : Window
 
             _cadModel = loadedModel;
             CadCanvas.SetCadModel(_cadModel);
+            SatelliteMap.CadOverlayModel = _cadModel;
             AddToRecentProjects(path);
 
             TxtLoadedCadFile.Text = $"{_cadModel.FileName} ({_cadModel.TotalEntityCount:N0} المان)";
@@ -959,7 +1238,7 @@ public partial class MainWindow : Window
 
     private void BtnSaveProject_Click(object sender, RoutedEventArgs e) => SaveProjectSmart(forceSaveAs: false);
 
-    private void SaveProjectSmart(bool forceSaveAs)
+    private bool SaveProjectSmart(bool forceSaveAs)
     {
         string? targetPath = _currentProjectPath;
         if (forceSaveAs || string.IsNullOrWhiteSpace(targetPath))
@@ -970,7 +1249,7 @@ public partial class MainWindow : Window
                 Filter = "فایل پروژه نگارستان کَد (*.cadproj)|*.cadproj",
                 FileName = string.IsNullOrWhiteSpace(_currentProjectPath) ? "SurveyProject.cadproj" : Path.GetFileName(_currentProjectPath)
             };
-            if (dlg.ShowDialog() != true) return;
+            if (dlg.ShowDialog() != true) return false;
             targetPath = dlg.FileName;
         }
 
@@ -979,13 +1258,16 @@ public partial class MainWindow : Window
             var doc = BuildCurrentProjectDocument();
             ProjectIoService.SaveProject(targetPath, doc);
             _currentProjectPath = targetPath;
+            _hasUnsavedChanges = false;
             AddToRecentProjects(targetPath);
-            Title = $"نگارستان کَد v1.5.0 — {Path.GetFileName(targetPath)} | شهرداری بریس";
+            UpdateWindowTitle();
             TxtStatusMeasure.Text = $"✓ پروژه با موفقیت و به‌صورت ایمن ذخیره شد ({DateTime.Now:HH:mm:ss})";
+            return true;
         }
         catch (Exception ex)
         {
             MessageBox.Show($"خطا در ذخیره پروژه:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
         }
     }
 
@@ -1007,7 +1289,8 @@ public partial class MainWindow : Window
             var doc = ProjectIoService.LoadProject(filePath);
             _currentProjectPath = filePath;
             AddToRecentProjects(filePath);
-            Title = $"نگارستان کَد v1.5.0 — {Path.GetFileName(filePath)} | شهرداری بریس";
+            _hasUnsavedChanges = false;
+            UpdateWindowTitle();
 
             _printSettings = doc.PrintSettings ?? new PrintSettings();
             if (string.IsNullOrWhiteSpace(_printSettings.LogoPath) && !string.IsNullOrWhiteSpace(_appSettings.DefaultLogoPath))
@@ -1286,7 +1569,7 @@ public partial class MainWindow : Window
         var dlg = new OpenFileDialog
         {
             Title = "ایمپورت محدوده و نقاط (با پیش‌نمایش)",
-            Filter = "همه فرمت‌های پشتیبانی‌شده (*.xlsx;*.csv;*.txt;*.kml;*.kmz;*.cadproj)|*.xlsx;*.csv;*.txt;*.kml;*.kmz;*.cadproj|اکسل (*.xlsx)|*.xlsx|CSV/TXT (*.csv;*.txt)|*.csv;*.txt|گوگل ارث (*.kml;*.kmz)|*.kml;*.kmz|پروژه نگارستان (*.cadproj)|*.cadproj"
+            Filter = "همه فرمت‌های پشتیبانی‌شده (*.xlsx;*.csv;*.txt;*.kml;*.kmz;*.geojson;*.shp;*.cadproj)|*.xlsx;*.csv;*.txt;*.kml;*.kmz;*.geojson;*.json;*.shp;*.cadproj|GeoJSON (*.geojson;*.json)|*.geojson;*.json|ESRI Shapefile (*.shp)|*.shp|اکسل (*.xlsx)|*.xlsx|CSV/TXT (*.csv;*.txt)|*.csv;*.txt|گوگل ارث (*.kml;*.kmz)|*.kml;*.kmz|پروژه نگارستان (*.cadproj)|*.cadproj"
         };
         if (dlg.ShowDialog() != true) return;
 
@@ -1479,7 +1762,7 @@ public partial class MainWindow : Window
         };
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         stack.Children.Add(new TextBlock { Text = "نگارستان کَد (NegarestanCAD)", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248)), HorizontalAlignment = HorizontalAlignment.Center });
-        stack.Children.Add(new TextBlock { Text = "سامانه نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM — نسخه 1.5.0", FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 14) });
+        stack.Children.Add(new TextBlock { Text = "سامانه نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM — نسخه 1.6.0", FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 14) });
         stack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Color.FromRgb(51, 65, 85)), Margin = new Thickness(0, 0, 0, 12) });
         stack.Children.Add(new TextBlock { Text = "توسعه یافته توسط شهرداری بریس", FontSize = 14, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 5) });
         stack.Children.Add(new TextBlock { Text = "ایمان پرهیزکار", FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(167, 243, 208)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
@@ -1620,7 +1903,12 @@ public partial class MainWindow : Window
                 if (e.Key == Key.Add || e.Key == Key.OemPlus) { OpenQuickCoordEntry(); e.Handled = true; return; }
                 if (e.Key == Key.Z) { ZoomBothToFeature(_activeFeature); e.Handled = true; return; }
                 if (e.Key == Key.Home) { BtnZoomExtents_Click(this, new RoutedEventArgs()); e.Handled = true; return; }
-                if (e.Key == Key.Delete && LstPoints.SelectedIndex >= 0) { BtnDeletePoint_Click(this, new RoutedEventArgs()); e.Handled = true; return; }
+                if (e.Key == Key.Delete)
+                {
+                    if (!string.IsNullOrEmpty(_selectedDimensionId)) { DeleteDimensionById(_selectedDimensionId); e.Handled = true; return; }
+                    if (!string.IsNullOrEmpty(_selectedPinId)) { DeletePinById(_selectedPinId); e.Handled = true; return; }
+                    if (LstPoints.SelectedIndex >= 0) { BtnDeletePoint_Click(this, new RoutedEventArgs()); e.Handled = true; return; }
+                }
                 if (e.Key == Key.D1) { SetToolMode(CanvasToolMode.Pan); e.Handled = true; return; }
                 if (e.Key == Key.D2) { SetToolMode(CanvasToolMode.AddPoint); e.Handled = true; return; }
                 if (e.Key == Key.D3) { SetToolMode(CanvasToolMode.PickPolyline); e.Handled = true; return; }
@@ -1832,6 +2120,9 @@ public partial class MainWindow : Window
         SatelliteMap.SetSurveyFeatures(_features, _activeFeature.Id, _overlaps, _dimensions, _pins);
 
         BtnClearDimsPins.Visibility = (_dimensions.Count > 0 || _pins.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
+        BtnToolDimension.Content = _dimensions.Count > 0 ? $"↔️ دایمنشن ({_dimensions.Count})" : "↔️ دایمنشن";
+        BtnToolAddPin.Content = _pins.Count > 0 ? $"📌 پین ({_pins.Count})" : "📌 پین";
+        RebuildGroupFilterCombo();
 
         var m = _activeFeature.Metrics;
         TxtPointCount.Text = $"{(fa ? PersianTextHelper.ToPersianDigits(_activeFeature.Points.Count.ToString()) : _activeFeature.Points.Count)} نقطه";
@@ -1895,4 +2186,172 @@ public partial class MainWindow : Window
         }
         return null;
     }
+
+    #region قابلیت‌های نسخه 1.6.0 (مدیریت نقشه‌ها، پرده مقایسه DWG، آفلاین، داشبورد، چاپ گروهی، GIS، ویرایش/درگ دایمنشن و پین)
+
+    private void BtnManageMaps_Click(object sender, RoutedEventArgs e)
+    {
+        var win = new MapProvidersWindow(_appSettings) { Owner = this };
+        if (win.ShowDialog() == true)
+        {
+            SettingsService.Save(_appSettings);
+            RebuildSatProviderCombo();
+            if (CmbSatProviderToolbar.SelectedItem is ComboBoxItem cbi && cbi.Tag is SatelliteMapProvider p)
+            {
+                SatelliteMap.Provider = p;
+                _printSettings.SatelliteProvider = p;
+            }
+            SatelliteMap.InvalidateVisual();
+            TxtStatusMeasure.Text = "✓ تنظیمات منابع نقشه ماهواره‌ای و لایه‌های سفارشی بروزرسانی شد.";
+        }
+    }
+
+    private void BtnToggleSwipeOverlay_Click(object sender, RoutedEventArgs e)
+    {
+        if (_cadModel == null)
+        {
+            MessageBox.Show("برای استفاده از پرده مقایسه DWG روی ماهواره، ابتدا یک فایل DWG یا DXF باز کنید.",
+                "فایل DWG بارگذاری نشده", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        _appSettings.EnableDwgSwipeOverlay = !_appSettings.EnableDwgSwipeOverlay;
+        SatelliteMap.CadOverlayModel = _cadModel;
+        SatelliteMap.EnableDwgSwipeOverlay = _appSettings.EnableDwgSwipeOverlay;
+        SatelliteMap.DwgOverlayOpacity = _appSettings.DwgOverlayOpacity;
+        UpdateSwipeOverlayButtonStyle();
+        if (_appSettings.EnableDwgSwipeOverlay && _currentViewMode == WorkspaceViewMode.CadOnly)
+            SetViewMode(WorkspaceViewMode.SplitBoth);
+        SatelliteMap.InvalidateVisual();
+        TxtStatusMeasure.Text = _appSettings.EnableDwgSwipeOverlay
+            ? "🌗 پرده مقایسه DWG فعال شد — خط عمودی آبی وسط نقشه ماهواره‌ای را به چپ و راست بکشید"
+            : "پرده مقایسه DWG خاموش شد.";
+    }
+
+    private void UpdateSwipeOverlayButtonStyle()
+    {
+        BtnToggleSwipeOverlay.Background = _appSettings.EnableDwgSwipeOverlay
+            ? new SolidColorBrush(Color.FromRgb(14, 165, 233))
+            : new SolidColorBrush(Color.FromRgb(51, 65, 85));
+    }
+
+    private void BtnOfflineDownload_Click(object sender, RoutedEventArgs e)
+    {
+        var (minLat, maxLat, minLon, maxLon) = SatelliteMap.GetVisibleGeoBounds();
+        var win = new OfflineMapDownloadWindow(SatelliteMap.Provider, minLat, maxLat, minLon, maxLon) { Owner = this };
+        win.ShowDialog();
+        SatelliteMap.InvalidateVisual();
+    }
+
+    private void BtnDashboard_Click(object sender, RoutedEventArgs e)
+    {
+        var win = new ProjectDashboardWindow(_features.ToList(), _overlaps.Count, _appSettings.UseGroundMeasurements, _appSettings.UsePersianDigits) { Owner = this };
+        win.ShowDialog();
+    }
+
+    private void BtnBatchPrint_Click(object sender, RoutedEventArgs e)
+    {
+        if (_features.All(f => f.Points.Count == 0))
+        {
+            MessageBox.Show("هیچ محدوده‌ای با نقطه ثبت‌شده برای چاپ گروهی وجود ندارد.", "چاپ گروهی", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var win = new BatchPrintWindow(
+            _cadModel, _features.ToList(), _printSettings, _appSettings.UsePersianDigits,
+            ActiveUtmZone, ActiveIsNorthern, _appSettings.DefaultMapLatitude, _appSettings.DefaultMapLongitude,
+            _dimensions.ToList(), _pins.ToList()) { Owner = this };
+        win.ShowDialog();
+    }
+
+    private void BtnExportGis_Click(object sender, RoutedEventArgs e)
+    {
+        var list = ResolveFeaturesForExport("GIS (GeoJSON / Shapefile)");
+        if (list == null || list.Count == 0) return;
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "خروجی استاندارد GIS (GeoJSON یا ESRI Shapefile)",
+            Filter = "GeoJSON (*.geojson)|*.geojson|ESRI Shapefile (*.shp)|*.shp",
+            FileName = $"NegarestanCAD_{DateTime.Now:yyyyMMdd}.geojson"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            string ext = Path.GetExtension(dlg.FileName).ToLowerInvariant();
+            if (ext == ".shp")
+                GisExchangeService.ExportShapefile(dlg.FileName, list, _appSettings.UseGroundMeasurements);
+            else
+                GisExchangeService.ExportGeoJson(dlg.FileName, list, _appSettings.UseGroundMeasurements);
+
+            MessageBox.Show($"خروجی GIS ({list.Count} محدوده) با موفقیت ذخیره شد:\n{dlg.FileName}", "خروجی GIS", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"خطا در ساخت فایل GIS:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void OnDimensionOffsetDragged(string dimId, double newOffset)
+    {
+        var dim = _dimensions.FirstOrDefault(d => d.Id == dimId);
+        if (dim == null) return;
+        dim.OffsetDistance = newOffset;
+        CadCanvas.InvalidateVisual();
+        SatelliteMap.InvalidateVisual();
+    }
+
+    private void OnPinDragged(string pinId, double newEasting, double newNorthing)
+    {
+        var pin = _pins.FirstOrDefault(p => p.Id == pinId);
+        if (pin == null) return;
+        var geo = CoordinateConverter.UtmToLatLon(newEasting, newNorthing, ActiveUtmZone, ActiveIsNorthern);
+        pin.Easting = newEasting;
+        pin.Northing = newNorthing;
+        pin.Latitude = geo.Latitude;
+        pin.Longitude = geo.Longitude;
+        CadCanvas.InvalidateVisual();
+        SatelliteMap.InvalidateVisual();
+    }
+
+    private void EditPinById(string pinId)
+    {
+        var pin = _pins.FirstOrDefault(p => p.Id == pinId);
+        if (pin == null) return;
+
+        var dlg = new Window
+        {
+            Title = "ویرایش پین / یادداشت نقشه",
+            Width = 360, Height = 225, ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this,
+            FlowDirection = FlowDirection.RightToLeft, FontFamily = App.PersianFontFamily,
+            Background = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
+            Foreground = new SolidColorBrush(Color.FromRgb(248, 250, 252))
+        };
+        var sp = new StackPanel { Margin = new Thickness(14) };
+        sp.Children.Add(new TextBlock { Text = "عنوان پین:", FontSize = 11.5, Margin = new Thickness(0, 0, 0, 4) });
+        var tbTitle = new TextBox { Text = pin.Title, Margin = new Thickness(0, 0, 0, 8) };
+        sp.Children.Add(tbTitle);
+        sp.Children.Add(new TextBlock { Text = "یادداشت:", FontSize = 11.5, Margin = new Thickness(0, 0, 0, 4) });
+        var tbNote = new TextBox { Text = pin.Note, Margin = new Thickness(0, 0, 0, 12) };
+        sp.Children.Add(tbNote);
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+        var btnOk = new Button { Content = "ذخیره", Width = 85, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
+        var btnCancel = new Button { Content = "انصراف", Width = 75, IsCancel = true };
+        btnOk.Click += (_, _) => { dlg.DialogResult = true; dlg.Close(); };
+        btnRow.Children.Add(btnOk); btnRow.Children.Add(btnCancel);
+        sp.Children.Add(btnRow);
+        dlg.Content = sp;
+        tbTitle.SelectAll(); tbTitle.Focus();
+
+        if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(tbTitle.Text))
+        {
+            RecordUndoSnapshot();
+            pin.Title = tbTitle.Text.Trim();
+            pin.Note = tbNote.Text.Trim();
+            RefreshMapAndSummaryState();
+        }
+    }
+
+    #endregion
+
 }

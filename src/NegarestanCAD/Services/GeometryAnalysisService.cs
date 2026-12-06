@@ -604,4 +604,85 @@ public static class GeometryAnalysisService
     }
 
     #endregion
+
+    /// <summary>افراز یک پلیگون به N قطعه کاملاً مساوی (۲ تا ۲۰ قطعه) در راستای زاویه دلخواه</summary>
+    public static List<List<WorldPoint>> SplitPolygonIntoEqualParts(
+        IReadOnlyList<WorldPoint> worldPoly,
+        int partsCount,
+        double cutAngleDegrees)
+    {
+        var result = new List<List<WorldPoint>>();
+        if (worldPoly.Count < 3 || partsCount < 2)
+        {
+            if (worldPoly.Count >= 3) result.Add(worldPoly.ToList());
+            return result;
+        }
+
+        var remaining = EnsureCcw(worldPoly.ToList());
+        double rad = cutAngleDegrees * Math.PI / 180.0;
+        double cos = Math.Cos(-rad), sin = Math.Sin(-rad);
+        double invCos = Math.Cos(rad), invSin = Math.Sin(rad);
+
+        for (int k = partsCount; k >= 2; k--)
+        {
+            if (remaining.Count < 3) break;
+            double cx = remaining.Average(p => p.X);
+            double cy = remaining.Average(p => p.Y);
+
+            var rot = remaining.Select(p =>
+            {
+                double lx = p.X - cx, ly = p.Y - cy;
+                return new WorldPoint(lx * cos - ly * sin, lx * sin + ly * cos);
+            }).ToList();
+
+            double remArea = Math.Abs(SignedArea(rot));
+            if (remArea < 1e-4) break;
+            double sliceTarget = remArea / k;
+
+            double lo = rot.Min(p => p.X), hi = rot.Max(p => p.X);
+            for (int iter = 0; iter < 40; iter++)
+            {
+                double mid = (lo + hi) * 0.5;
+                var left = ClipHalfPlaneX(rot, mid, keepLeft: true);
+                if (Math.Abs(SignedArea(left)) < sliceTarget) lo = mid;
+                else hi = mid;
+            }
+
+            double cutX = (lo + hi) * 0.5;
+            var pieceRot = ClipHalfPlaneX(rot, cutX, keepLeft: true);
+            var restRot = ClipHalfPlaneX(rot, cutX, keepLeft: false);
+
+            var pieceWorld = pieceRot.Select(p => new WorldPoint(cx + p.X * invCos - p.Y * invSin, cy + p.X * invSin + p.Y * invCos)).ToList();
+            if (pieceWorld.Count >= 3) result.Add(pieceWorld);
+
+            remaining = restRot.Select(p => new WorldPoint(cx + p.X * invCos - p.Y * invSin, cy + p.X * invSin + p.Y * invCos)).ToList();
+        }
+
+        if (remaining.Count >= 3) result.Add(remaining);
+        return result;
+    }
+
+    /// <summary>افراز دو محوره (شطرنجی): تقسیم به ردیف × ستون قطعه مساوی در راستای دو محور عمود بر هم</summary>
+    public static List<List<WorldPoint>> SplitPolygonGrid(
+        IReadOnlyList<WorldPoint> worldPoly,
+        int rows,
+        int cols,
+        double primaryAngleDegrees)
+    {
+        var strips = rows > 1
+            ? SplitPolygonIntoEqualParts(worldPoly, rows, primaryAngleDegrees)
+            : new List<List<WorldPoint>> { worldPoly.ToList() };
+
+        if (cols <= 1) return strips;
+
+        double secondaryAngle = (primaryAngleDegrees + 90.0) % 180.0;
+        var allCells = new List<List<WorldPoint>>();
+        foreach (var strip in strips)
+        {
+            var cells = SplitPolygonIntoEqualParts(strip, cols, secondaryAngle);
+            allCells.AddRange(cells);
+        }
+        return allCells;
+    }
+
 }

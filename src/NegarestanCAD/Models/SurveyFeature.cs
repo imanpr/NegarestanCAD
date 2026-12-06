@@ -5,8 +5,17 @@ using System.Text.Json.Serialization;
 
 namespace NegarestanCAD.Models;
 
+/// <summary>پیوست تصویر یا مدرک برای هر ملک/محدوده</summary>
+public class ParcelAttachment
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string FilePath { get; set; } = string.Empty;
+    public string Caption { get; set; } = string.Empty;
+    public DateTime AddedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>
-/// یک محدوده (پلیگون بسته) یا مسیر (خط باز) مستقل با مشخصات کامل مالک، پلاک ثبتی، کاربری، تماس، نشانی، رنگ و حریم
+/// یک محدوده (پلیگون بسته) یا مسیر (خط باز) مستقل با مشخصات کامل مالک، پلاک ثبتی، کاربری، گروه/محله، وضعیت پرونده، پیوست‌ها، رنگ و حریم/اصلاحی
 /// </summary>
 public class SurveyFeature : INotifyPropertyChanged
 {
@@ -24,11 +33,24 @@ public class SurveyFeature : INotifyPropertyChanged
         "#FB923C"  // نارنجی روشن
     };
 
+    public static readonly string[] StandardCaseStatuses =
+    {
+        "نامشخص",
+        "در دست بررسی",
+        "دارای پروانه",
+        "تخلف ساختمانی",
+        "در مسیر تعریض / اصلاحی",
+        "تملک / توافق‌شده",
+        "تکمیل‌شده"
+    };
+
     private string _name = "محدوده 1";
     private string _ownerName = string.Empty;
     private string _phoneNumber = string.Empty;
     private string _parcelNumber = string.Empty;
     private string _landUse = string.Empty;
+    private string _groupName = string.Empty;
+    private string _caseStatus = "نامشخص";
     private string _address = string.Empty;
     private string _notes = string.Empty;
     private string _colorHex = "#38BDF8";
@@ -88,6 +110,20 @@ public class SurveyFeature : INotifyPropertyChanged
         set { if (_landUse != value) { _landUse = value; OnPropertyChanged(); OnPropertyChanged(nameof(DisplaySubtitle)); } }
     }
 
+    /// <summary>محله، بلوک یا پوشه دسته‌بندی محدوده‌ها</summary>
+    public string GroupName
+    {
+        get => _groupName;
+        set { if (_groupName != value) { _groupName = value; OnPropertyChanged(); OnPropertyChanged(nameof(DisplaySubtitle)); } }
+    }
+
+    /// <summary>وضعیت پرونده شهرسازی / املاک</summary>
+    public string CaseStatus
+    {
+        get => _caseStatus;
+        set { if (_caseStatus != value) { _caseStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(DisplaySubtitle)); } }
+    }
+
     public string Address
     {
         get => _address;
@@ -126,7 +162,7 @@ public class SurveyFeature : INotifyPropertyChanged
         }
     }
 
-    /// <summary>مقدار حریم یا عقب‌نشینی به متر (مثبت = حریم بیرونی، منفی = عقب‌نشینی داخلی، صفر = غیرفعال)</summary>
+    /// <summary>مقدار حریم یا عقب‌نشینی به متر (مثبت = حریم بیرونی، منفی = عقب‌نشینی/اصلاحی داخلی، صفر = غیرفعال)</summary>
     public double OffsetMeters
     {
         get => _offsetMeters;
@@ -135,11 +171,19 @@ public class SurveyFeature : INotifyPropertyChanged
 
     public ObservableCollection<SurveyPoint> Points { get; set; } = new();
 
+    /// <summary>فهرست تصاویر بازدید میدانی و مدارک پیوست‌شده به این ملک</summary>
+    public List<ParcelAttachment> Attachments { get; set; } = new();
+
     [JsonIgnore] public string EffectiveOwnerName => string.IsNullOrWhiteSpace(OwnerName) ? Name : OwnerName;
     [JsonIgnore] public PolygonMetrics Metrics { get; set; } = new();
     [JsonIgnore] public List<WorldPoint> OffsetPolygon { get; set; } = new();
     [JsonIgnore] public double OffsetAreaSqMeters { get; set; }
     [JsonIgnore] public double OffsetAreaDeltaSqMeters { get; set; }
+
+    /// <summary>مساحت در مسیر تعریض / اصلاحی (در حالت عقب‌نشینی منفی)</summary>
+    [JsonIgnore] public double ReformAreaSqMeters => OffsetMeters < -1e-6 && OffsetPolygon.Count >= 3 ? Math.Abs(OffsetAreaDeltaSqMeters) : 0;
+    /// <summary>مساحت باقیمانده مفید ملک پس از کسر اصلاحی</summary>
+    [JsonIgnore] public double NetRemainingAreaSqMeters => OffsetMeters < -1e-6 && OffsetPolygon.Count >= 3 ? OffsetAreaSqMeters : Metrics.GroundAreaSqMeters;
 
     // کش کادر محاط (AABB) برای رندر و تحلیل فوق‌سریع روی ۱۰۰۰+ محدوده
     [JsonIgnore] public double MinX { get; private set; }
@@ -189,8 +233,10 @@ public class SurveyFeature : INotifyPropertyChanged
         get
         {
             var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(GroupName)) parts.Add($"📁 {GroupName}");
             if (!string.IsNullOrWhiteSpace(ParcelNumber)) parts.Add($"پلاک {ParcelNumber}");
             if (!string.IsNullOrWhiteSpace(LandUse)) parts.Add(LandUse);
+            if (!string.IsNullOrWhiteSpace(CaseStatus) && CaseStatus != "نامشخص") parts.Add($"[{CaseStatus}]");
             parts.Add(SummaryText);
             return string.Join(" | ", parts);
         }
@@ -247,7 +293,7 @@ public class MapAnnotationPin
     public bool IsNorthernHemisphere { get; set; } = true;
 }
 
-/// <summary>اندازه‌گذاری مهندسی دائمی شبیه DIMALIGNED اتوکد (قابل چاپ و خروجی DXF)</summary>
+/// <summary>اندازه‌گذاری مهندسی دائمی شبیه DIMALIGNED اتوکد (قابل چاپ، درگ و خروجی DXF)</summary>
 public class CadDimensionItem
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");

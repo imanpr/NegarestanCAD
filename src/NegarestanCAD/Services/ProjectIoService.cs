@@ -287,6 +287,8 @@ public static class ProjectIoService
             ".cadproj" => LoadProject(filePath).Features,
             ".xlsx" => ParseExcelFeatures(filePath, defaultZone, defaultNorthern),
             ".kml" or ".kmz" => ParseKmlOrKmzFeatures(filePath, defaultZone),
+            ".geojson" or ".json" => GisExchangeService.ImportGeoJson(filePath, defaultZone, defaultNorthern),
+            ".shp" => GisExchangeService.ImportShapefile(filePath, defaultZone, defaultNorthern),
             _ => ParseCsvOrTxtFeatures(filePath, defaultZone, defaultNorthern)
         };
     }
@@ -758,4 +760,81 @@ public static class ProjectIoService
             };
         }
     }
+
+    /// <summary>خروجی اکسل مدیریتی گزارش آماری پروژه (جمع مساحت و تعداد قطعات به تفکیک کاربری و وضعیت پرونده)</summary>
+    public static void ExportDashboardExcel(string filePath, IReadOnlyList<SurveyFeature> features, bool useGround)
+    {
+        using var wb = new XLWorkbook();
+
+        var wsLu = wb.Worksheets.Add("آمار کاربری‌ها");
+        wsLu.RightToLeft = true;
+        wsLu.Cell(1, 1).Value = "عنوان کاربری";
+        wsLu.Cell(1, 2).Value = "تعداد قطعات";
+        wsLu.Cell(1, 3).Value = "مجموع مساحت (مترمربع)";
+        wsLu.Cell(1, 4).Value = "مجموع مساحت (هکتار)";
+        wsLu.Cell(1, 5).Value = "مساحت اصلاحی / تعریض (مترمربع)";
+        wsLu.Range(1, 1, 1, 5).Style.Font.Bold = true;
+
+        var byLu = features
+            .GroupBy(f => string.IsNullOrWhiteSpace(f.LandUse) ? "نامشخص" : f.LandUse.Trim())
+            .OrderByDescending(g => g.Sum(f => useGround ? f.Metrics.GroundAreaSqMeters : f.Metrics.PlanarAreaSqMeters))
+            .ToList();
+
+        int r = 2;
+        foreach (var g in byLu)
+        {
+            double area = g.Sum(f => useGround ? f.Metrics.GroundAreaSqMeters : f.Metrics.PlanarAreaSqMeters);
+            double reform = g.Sum(f => f.ReformAreaSqMeters);
+            wsLu.Cell(r, 1).Value = g.Key;
+            wsLu.Cell(r, 2).Value = g.Count();
+            wsLu.Cell(r, 3).Value = Math.Round(area, 2);
+            wsLu.Cell(r, 4).Value = Math.Round(area / 10000.0, 4);
+            wsLu.Cell(r, 5).Value = Math.Round(reform, 2);
+            r++;
+        }
+        wsLu.Columns().AdjustToContents();
+
+        var wsSt = wb.Worksheets.Add("آمار وضعیت پرونده‌ها");
+        wsSt.RightToLeft = true;
+        wsSt.Cell(1, 1).Value = "وضعیت پرونده";
+        wsSt.Cell(1, 2).Value = "تعداد";
+        wsSt.Cell(1, 3).Value = "مجموع مساحت (مترمربع)";
+        wsSt.Range(1, 1, 1, 3).Style.Font.Bold = true;
+
+        var bySt = features
+            .GroupBy(f => string.IsNullOrWhiteSpace(f.CaseStatus) ? "نامشخص" : f.CaseStatus.Trim())
+            .OrderByDescending(g => g.Count())
+            .ToList();
+
+        r = 2;
+        foreach (var g in bySt)
+        {
+            double area = g.Sum(f => useGround ? f.Metrics.GroundAreaSqMeters : f.Metrics.PlanarAreaSqMeters);
+            wsSt.Cell(r, 1).Value = g.Key;
+            wsSt.Cell(r, 2).Value = g.Count();
+            wsSt.Cell(r, 3).Value = Math.Round(area, 2);
+            r++;
+        }
+        wsSt.Columns().AdjustToContents();
+
+        var wsGrp = wb.Worksheets.Add("آمار محله و بلوک");
+        wsGrp.RightToLeft = true;
+        wsGrp.Cell(1, 1).Value = "محله / گروه";
+        wsGrp.Cell(1, 2).Value = "تعداد";
+        wsGrp.Cell(1, 3).Value = "مجموع مساحت (مترمربع)";
+        wsGrp.Range(1, 1, 1, 3).Style.Font.Bold = true;
+
+        r = 2;
+        foreach (var g in features.GroupBy(f => string.IsNullOrWhiteSpace(f.GroupName) ? "دسته‌بندی‌نشده" : f.GroupName.Trim()).OrderByDescending(x => x.Count()))
+        {
+            wsGrp.Cell(r, 1).Value = g.Key;
+            wsGrp.Cell(r, 2).Value = g.Count();
+            wsGrp.Cell(r, 3).Value = Math.Round(g.Sum(f => useGround ? f.Metrics.GroundAreaSqMeters : f.Metrics.PlanarAreaSqMeters), 2);
+            r++;
+        }
+        wsGrp.Columns().AdjustToContents();
+
+        wb.SaveAs(filePath);
+    }
+
 }

@@ -1,3 +1,4 @@
+using System.Windows.Controls;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
@@ -56,7 +57,41 @@ public class SatelliteMapControl : FrameworkElement
     public event Action<string>? MeasurementUpdated;
     public event Action<string>? FeatureSelectedByClick;
     public event Action<double, double, double, double, double>? DimensionCreated;
+    public event Action<string?>? DimensionSelected;
+    public event Action<string, double>? DimensionOffsetDragged;
+    public event Action<string>? DimensionDeleteRequested;
+    public event Action? ClearAllDimensionsRequested;
     public event Action<double, double>? PinClickedToAdd;
+    public event Action<string?>? PinSelected;
+    public event Action<string, double, double>? PinDragged;
+    public event Action<string>? PinEditRequested;
+    public event Action<string>? PinDeleteRequested;
+    public event Action? ClearAllPinsRequested;
+
+    public CadRenderModel? CadOverlayModel { get; set; }
+    public bool EnableDwgSwipeOverlay { get; set; }
+    public double DwgOverlayOpacity { get; set; } = 0.72;
+    public double SwipeSplitRatio { get; set; } = 0.55;
+    private bool _isDraggingSwipeHandle;
+    private string? _draggingDimId;
+    private string? _draggingPinId;
+
+    public (double minLat, double maxLat, double minLon, double maxLon) GetVisibleGeoBounds()
+    {
+        double w = ActualWidth > 10 ? ActualWidth : 800;
+        double h = ActualHeight > 10 ? ActualHeight : 600;
+        var tl = ScreenToGeo(new Point(0, 0));
+        var br = ScreenToGeo(new Point(w, h));
+        return (Math.Min(tl.Latitude, br.Latitude), Math.Max(tl.Latitude, br.Latitude),
+                Math.Min(tl.Longitude, br.Longitude), Math.Max(tl.Longitude, br.Longitude));
+    }
+
+    public string? SelectedDimensionId { get; set; }
+    public string? SelectedPinId { get; set; }
+
+    private Point _rightDownScreen;
+    private bool _isRightPanning;
+    private bool _rightDragged;
 
     public SatelliteMapControl()
     {
@@ -235,12 +270,81 @@ public class SatelliteMapControl : FrameworkElement
             }
         }
 
+        if (e.ChangedButton == MouseButton.Left && EnableDwgSwipeOverlay && CadOverlayModel != null)
+        {
+            double dividerX = ActualWidth * SwipeSplitRatio;
+            if (Math.Abs(pos.X - dividerX) <= 14.0)
+            {
+                _isDraggingSwipeHandle = true;
+                CaptureMouse();
+                Cursor = Cursors.SizeWE;
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 && ToolMode == CanvasToolMode.Pan)
+        {
+            var hitPinDbl = FindPinAt(pos);
+            if (hitPinDbl != null)
+            {
+                PinEditRequested?.Invoke(hitPinDbl.Id);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1 && ToolMode == CanvasToolMode.Pan)
+        {
+            var hitDim = FindDimensionAt(pos);
+            if (hitDim != null)
+            {
+                SelectedDimensionId = hitDim.Id;
+                SelectedPinId = null;
+                _draggingDimId = hitDim.Id;
+                PointDragStarted?.Invoke();
+                CaptureMouse();
+                Cursor = Cursors.SizeAll;
+                DimensionSelected?.Invoke(hitDim.Id);
+                PinSelected?.Invoke(null);
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+            var hitPin = FindPinAt(pos);
+            if (hitPin != null)
+            {
+                SelectedPinId = hitPin.Id;
+                SelectedDimensionId = null;
+                _draggingPinId = hitPin.Id;
+                PointDragStarted?.Invoke();
+                CaptureMouse();
+                Cursor = Cursors.SizeAll;
+                PinSelected?.Invoke(hitPin.Id);
+                DimensionSelected?.Invoke(null);
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+            if (SelectedDimensionId != null || SelectedPinId != null)
+            {
+                SelectedDimensionId = null;
+                SelectedPinId = null;
+                DimensionSelected?.Invoke(null);
+                PinSelected?.Invoke(null);
+                InvalidateVisual();
+            }
+        }
+
         if (e.ChangedButton == MouseButton.Middle ||
             e.ChangedButton == MouseButton.Right ||
             (e.ChangedButton == MouseButton.Left &&
              (ToolMode == CanvasToolMode.Pan || ToolMode == CanvasToolMode.PickPolyline || ToolMode == CanvasToolMode.LandUseInspector)))
         {
             _isPanning = true;
+            _isRightPanning = e.ChangedButton == MouseButton.Right;
+            _rightDownScreen = pos;
+            _rightDragged = false;
             _lastMouseScreen = pos;
             CaptureMouse();
             Cursor = Cursors.Hand;
@@ -308,8 +412,46 @@ public class SatelliteMapControl : FrameworkElement
         _currentMouseScreen = pos;
         _hasMousePosition = true;
 
+        if (_isDraggingSwipeHandle)
+        {
+            if (ActualWidth > 20)
+                SwipeSplitRatio = Math.Clamp(pos.X / ActualWidth, 0.04, 0.96);
+            InvalidateVisual();
+            return;
+        }
+
+        if (_draggingDimId != null)
+        {
+            var dim = _dimensions.FirstOrDefault(d => d.Id == _draggingDimId);
+            if (dim != null)
+            {
+                var g = ScreenToGeo(pos);
+                var u = CoordinateConverter.LatLonToUtm(g.Latitude, g.Longitude, ActiveUtmZone);
+                double dx = dim.X2 - dim.X1, dy = dim.Y2 - dim.Y1;
+                double len = Math.Sqrt(dx * dx + dy * dy);
+                double off = len > 1e-6 ? ((u.Easting - dim.X1) * (-dy / len) + (u.Northing - dim.Y1) * (dx / len)) : 3.0;
+                DimensionOffsetDragged?.Invoke(_draggingDimId, off);
+                InvalidateVisual();
+            }
+            return;
+        }
+
+        if (_draggingPinId != null)
+        {
+            var g = ScreenToGeo(pos);
+            var u = CoordinateConverter.LatLonToUtm(g.Latitude, g.Longitude, ActiveUtmZone);
+            PinDragged?.Invoke(_draggingPinId, u.Easting, u.Northing);
+            InvalidateVisual();
+            return;
+        }
+
         if (_isPanning)
         {
+            if (_isRightPanning && !_rightDragged &&
+                (Math.Abs(pos.X - _rightDownScreen.X) > 4.0 || Math.Abs(pos.Y - _rightDownScreen.Y) > 4.0))
+            {
+                _rightDragged = true;
+            }
             double dx = pos.X - _lastMouseScreen.X;
             double dy = pos.Y - _lastMouseScreen.Y;
             _lastMouseScreen = pos;
@@ -346,6 +488,16 @@ public class SatelliteMapControl : FrameworkElement
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         base.OnMouseUp(e);
+        if (_isDraggingSwipeHandle || _draggingDimId != null || _draggingPinId != null)
+        {
+            _isDraggingSwipeHandle = false;
+            _draggingDimId = null;
+            _draggingPinId = null;
+            ReleaseMouseCapture();
+            Cursor = Cursors.Cross;
+            return;
+        }
+
         if (_draggingPointIndex >= 0)
         {
             _draggingPointIndex = -1;
@@ -355,9 +507,16 @@ public class SatelliteMapControl : FrameworkElement
         }
         if (_isPanning)
         {
+            bool wasRightClick = _isRightPanning && !_rightDragged && e.ChangedButton == MouseButton.Right;
             _isPanning = false;
+            _isRightPanning = false;
             ReleaseMouseCapture();
             Cursor = Cursors.Cross;
+
+            if (wasRightClick)
+            {
+                TryShowAnnotationContextMenu(e.GetPosition(this));
+            }
         }
     }
 
@@ -467,9 +626,9 @@ public class SatelliteMapControl : FrameworkElement
                 }
                 else
                 {
-                    // Fallback نرم از تایل والد (تا ۲ سطح پایین‌تر برای مناطق با پوشش محدود Esri)
+                    // Fallback هوشمند و پویا از تایل والد (تا ۴ سطح پایین‌تر برای یافتن بالاترین زوم واقعی موجود در هر منطقه)
                     bool drawnFallback = false;
-                    for (int deltaZ = 1; deltaZ <= 2 && tileZ - deltaZ >= 2; deltaZ++)
+                    for (int deltaZ = 1; deltaZ <= 4 && tileZ - deltaZ >= 2; deltaZ++)
                     {
                         int factor = 1 << deltaZ;
                         var parentBmp = SatelliteTileService.TryGetTile(Provider, tileZ - deltaZ, wrappedX / factor, ty / factor, RequestTileRepaint);
@@ -499,6 +658,9 @@ public class SatelliteMapControl : FrameworkElement
             }
         }
 
+        if (EnableDwgSwipeOverlay && CadOverlayModel != null)
+            RenderDwgSwipeOverlay(dc, w, h);
+
         RenderAllSurveyOverlays(dc, w, h);
         RenderDimensions(dc);
         RenderPins(dc);
@@ -512,10 +674,72 @@ public class SatelliteMapControl : FrameworkElement
         dc.DrawText(ft, new Point(infoRect.X + 6, infoRect.Y + 3));
     }
 
+    private void RenderDwgSwipeOverlay(DrawingContext dc, double w, double h)
+    {
+        if (CadOverlayModel == null) return;
+        double splitX = w * Math.Clamp(SwipeSplitRatio, 0.04, 0.96);
+
+        var tlGeo = ScreenToGeo(new Point(0, 0));
+        var brGeo = ScreenToGeo(new Point(splitX, h));
+        var u1 = CoordinateConverter.LatLonToUtm(tlGeo.Latitude, tlGeo.Longitude, ActiveUtmZone);
+        var u2 = CoordinateConverter.LatLonToUtm(brGeo.Latitude, brGeo.Longitude, ActiveUtmZone);
+        double minX = Math.Min(u1.Easting, u2.Easting) - 20;
+        double maxX = Math.Max(u1.Easting, u2.Easting) + 20;
+        double minY = Math.Min(u1.Northing, u2.Northing) - 20;
+        double maxY = Math.Max(u1.Northing, u2.Northing) + 20;
+
+        dc.PushClip(new RectangleGeometry(new Rect(0, 0, splitX, h)));
+        dc.PushOpacity(Math.Clamp(DwgOverlayOpacity, 0.15, 1.0));
+        dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(95, 15, 23, 42)), null, new Rect(0, 0, splitX, h));
+
+        int drawn = 0;
+        var polyIdxs = CadOverlayModel.SpatialGrid?.QueryPolylines(minX, minY, maxX, maxY);
+        int pCount = polyIdxs?.Count ?? CadOverlayModel.Polylines.Count;
+        for (int i = 0; i < pCount && drawn < 8000; i++)
+        {
+            var pl = CadOverlayModel.Polylines[polyIdxs != null ? polyIdxs[i] : i];
+            if (pl.Points.Count < 2) continue;
+            if (pl.MaxX < minX || pl.MinX > maxX || pl.MaxY < minY || pl.MinY > maxY) continue;
+            var geo = new StreamGeometry();
+            using (var ctx = geo.Open())
+            {
+                var g0 = CoordinateConverter.UtmToLatLon(pl.Points[0].X, pl.Points[0].Y, ActiveUtmZone, ActiveIsNorthern);
+                ctx.BeginFigure(GeoToScreen(g0.Latitude, g0.Longitude), false, pl.IsClosed);
+                var rest = new List<Point>(pl.Points.Count - 1);
+                for (int k = 1; k < pl.Points.Count; k++)
+                {
+                    var gk = CoordinateConverter.UtmToLatLon(pl.Points[k].X, pl.Points[k].Y, ActiveUtmZone, ActiveIsNorthern);
+                    rest.Add(GeoToScreen(gk.Latitude, gk.Longitude));
+                }
+                ctx.PolyLineTo(rest, true, true);
+            }
+            geo.Freeze();
+            Color col = pl.IsDefaultWhite ? Color.FromRgb(56, 189, 248) : Color.FromRgb(pl.Color.R, pl.Color.G, pl.Color.B);
+            var pen = new Pen(new SolidColorBrush(col), 1.4);
+            pen.Freeze();
+            dc.DrawGeometry(null, pen, geo);
+            drawn++;
+        }
+
+        dc.Pop();
+        dc.Pop();
+
+        var divPen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 2.5);
+        dc.DrawLine(divPen, new Point(splitX, 0), new Point(splitX, h));
+        Point handle = new(splitX, h * 0.5);
+        dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(14, 165, 233)), new Pen(Brushes.White, 2.0), handle, 15, 15);
+        DrawBadge(dc, handle, "◀ ▶", Colors.Transparent, Colors.White, 10.5, FontWeights.Bold, null);
+        DrawBadge(dc, new Point(Math.Max(55, splitX - 58), 18), "طرح DWG", Color.FromArgb(220, 14, 165, 233), Colors.White, 10.0, FontWeights.Bold, null);
+    }
+
     private void RenderDimensions(DrawingContext dc)
     {
         foreach (var d in _dimensions)
-            DrawSingleDimension(dc, new WorldPoint(d.X1, d.Y1), new WorldPoint(d.X2, d.Y2), d.OffsetDistance, ParseHexColor(d.ColorHex, Color.FromRgb(34, 197, 94)));
+        {
+            bool isSel = d.Id == SelectedDimensionId;
+            Color dimColor = isSel ? Color.FromRgb(239, 68, 68) : ParseHexColor(d.ColorHex, Color.FromRgb(34, 197, 94));
+            DrawSingleDimension(dc, new WorldPoint(d.X1, d.Y1), new WorldPoint(d.X2, d.Y2), d.OffsetDistance, dimColor, isSel);
+        }
 
         if (ToolMode == CanvasToolMode.Dimension && _dimTempPoints.Count >= 1 && _hasMousePosition)
         {
@@ -538,7 +762,7 @@ public class SatelliteMapControl : FrameworkElement
         }
     }
 
-    private void DrawSingleDimension(DrawingContext dc, WorldPoint p1, WorldPoint p2, double offsetWorld, Color color)
+    private void DrawSingleDimension(DrawingContext dc, WorldPoint p1, WorldPoint p2, double offsetWorld, Color color, bool isSelected = false)
     {
         double dx = p2.X - p1.X, dy = p2.Y - p1.Y;
         double dist = Math.Sqrt(dx * dx + dy * dy);
@@ -555,7 +779,7 @@ public class SatelliteMapControl : FrameworkElement
 
         dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(180, color.R, color.G, color.B)), 1.2) { DashStyle = DashStyles.Dot }, sp1, so1);
         dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(180, color.R, color.G, color.B)), 1.2) { DashStyle = DashStyles.Dot }, sp2, so2);
-        dc.DrawLine(new Pen(new SolidColorBrush(color), 2.0), so1, so2);
+        dc.DrawLine(new Pen(new SolidColorBrush(color), isSelected ? 3.2 : 2.0), so1, so2);
         dc.DrawEllipse(new SolidColorBrush(color), new Pen(Brushes.White, 1.0), so1, 3.5, 3.5);
         dc.DrawEllipse(new SolidColorBrush(color), new Pen(Brushes.White, 1.0), so2, 3.5, 3.5);
 
@@ -569,10 +793,118 @@ public class SatelliteMapControl : FrameworkElement
         foreach (var pin in _pins)
         {
             Point sp = GeoToScreen(pin.Latitude, pin.Longitude);
-            Color c = ParseHexColor(pin.ColorHex, Color.FromRgb(245, 158, 11));
+            bool isSel = pin.Id == SelectedPinId;
+            Color c = isSel ? Color.FromRgb(239, 68, 68) : ParseHexColor(pin.ColorHex, Color.FromRgb(245, 158, 11));
+            if (isSel)
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(65, 239, 68, 68)), new Pen(new SolidColorBrush(c), 2.0), sp, 11.5, 11.5);
             dc.DrawEllipse(new SolidColorBrush(c), new Pen(Brushes.White, 2.0), sp, 6.0, 6.0);
             string label = string.IsNullOrWhiteSpace(pin.Note) ? $"📌 {pin.Title}" : $"📌 {pin.Title} — {pin.Note}";
             DrawBadge(dc, new Point(sp.X, sp.Y - 22), label, Color.FromArgb(230, 30, 41, 59), Colors.White, 10.5, FontWeights.SemiBold, c);
+        }
+    }
+
+    private CadDimensionItem? FindDimensionAt(Point screenPos, double hitTolerancePx = 12.0)
+    {
+        for (int i = _dimensions.Count - 1; i >= 0; i--)
+        {
+            var d = _dimensions[i];
+            double dx = d.X2 - d.X1, dy = d.Y2 - d.Y1;
+            double dist = Math.Sqrt(dx * dx + dy * dy);
+            if (dist < 1e-6) continue;
+            double nx = -dy / dist, ny = dx / dist;
+            var g1 = CoordinateConverter.UtmToLatLon(d.X1, d.Y1, ActiveUtmZone, ActiveIsNorthern);
+            var g2 = CoordinateConverter.UtmToLatLon(d.X2, d.Y2, ActiveUtmZone, ActiveIsNorthern);
+            var go1 = CoordinateConverter.UtmToLatLon(d.X1 + nx * d.OffsetDistance, d.Y1 + ny * d.OffsetDistance, ActiveUtmZone, ActiveIsNorthern);
+            var go2 = CoordinateConverter.UtmToLatLon(d.X2 + nx * d.OffsetDistance, d.Y2 + ny * d.OffsetDistance, ActiveUtmZone, ActiveIsNorthern);
+            Point sp1 = GeoToScreen(g1.Latitude, g1.Longitude), sp2 = GeoToScreen(g2.Latitude, g2.Longitude);
+            Point so1 = GeoToScreen(go1.Latitude, go1.Longitude), so2 = GeoToScreen(go2.Latitude, go2.Longitude);
+            Point mid = new((so1.X + so2.X) * 0.5, (so1.Y + so2.Y) * 0.5);
+
+            if ((Math.Abs(screenPos.X - mid.X) <= 38.0 && Math.Abs(screenPos.Y - mid.Y) <= 16.0) ||
+                DistPointToSegmentScreen(screenPos, so1, so2) <= hitTolerancePx ||
+                DistPointToSegmentScreen(screenPos, sp1, so1) <= 9.0 ||
+                DistPointToSegmentScreen(screenPos, sp2, so2) <= 9.0)
+                return d;
+        }
+        return null;
+    }
+
+    private MapAnnotationPin? FindPinAt(Point screenPos)
+    {
+        for (int i = _pins.Count - 1; i >= 0; i--)
+        {
+            var pin = _pins[i];
+            Point sp = GeoToScreen(pin.Latitude, pin.Longitude);
+            double d2 = (screenPos.X - sp.X) * (screenPos.X - sp.X) + (screenPos.Y - sp.Y) * (screenPos.Y - sp.Y);
+            if (d2 <= 16.0 * 16.0 || (Math.Abs(screenPos.X - sp.X) <= 64.0 && Math.Abs(screenPos.Y - (sp.Y - 22.0)) <= 16.0))
+                return pin;
+        }
+        return null;
+    }
+
+    private static double DistPointToSegmentScreen(Point p, Point a, Point b)
+    {
+        double vx = b.X - a.X, vy = b.Y - a.Y;
+        double lenSq = vx * vx + vy * vy;
+        if (lenSq < 1e-9) return Math.Sqrt((p.X - a.X) * (p.X - a.X) + (p.Y - a.Y) * (p.Y - a.Y));
+        double t = Math.Clamp(((p.X - a.X) * vx + (p.Y - a.Y) * vy) / lenSq, 0.0, 1.0);
+        double px = a.X + t * vx, py = a.Y + t * vy;
+        return Math.Sqrt((p.X - px) * (p.X - px) + (p.Y - py) * (p.Y - py));
+    }
+
+    private void TryShowAnnotationContextMenu(Point screenPos)
+    {
+        var hitDim = FindDimensionAt(screenPos);
+        if (hitDim != null)
+        {
+            SelectedDimensionId = hitDim.Id;
+            SelectedPinId = null;
+            DimensionSelected?.Invoke(hitDim.Id);
+            PinSelected?.Invoke(null);
+            InvalidateVisual();
+
+            var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, FontFamily = App.PersianFontFamily };
+            var miDel = new MenuItem { Header = $"🗑️ حذف این دایمنشن ({PersianTextHelper.FormatNumber(hitDim.PlanarDistance, 2, UsePersianDigits)} متر)" };
+            miDel.Click += (_, _) => DimensionDeleteRequested?.Invoke(hitDim.Id);
+            menu.Items.Add(miDel);
+
+            if (_dimensions.Count > 1)
+            {
+                menu.Items.Add(new Separator());
+                var miAll = new MenuItem { Header = $"🧹 حذف همه دایمنشن‌ها ({_dimensions.Count} عدد)" };
+                miAll.Click += (_, _) => ClearAllDimensionsRequested?.Invoke();
+                menu.Items.Add(miAll);
+            }
+
+            menu.PlacementTarget = this;
+            menu.IsOpen = true;
+            return;
+        }
+
+        var hitPin = FindPinAt(screenPos);
+        if (hitPin != null)
+        {
+            SelectedPinId = hitPin.Id;
+            SelectedDimensionId = null;
+            PinSelected?.Invoke(hitPin.Id);
+            DimensionSelected?.Invoke(null);
+            InvalidateVisual();
+
+            var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, FontFamily = App.PersianFontFamily };
+            var miDel = new MenuItem { Header = $"🗑️ حذف این پین («{hitPin.Title}»)" };
+            miDel.Click += (_, _) => PinDeleteRequested?.Invoke(hitPin.Id);
+            menu.Items.Add(miDel);
+
+            if (_pins.Count > 1)
+            {
+                menu.Items.Add(new Separator());
+                var miAll = new MenuItem { Header = $"🧹 حذف همه پین‌ها ({_pins.Count} عدد)" };
+                miAll.Click += (_, _) => ClearAllPinsRequested?.Invoke();
+                menu.Items.Add(miAll);
+            }
+
+            menu.PlacementTarget = this;
+            menu.IsOpen = true;
         }
     }
 

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO;
 using System.Net.Http;
+using System.Text;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -9,19 +10,50 @@ using NegarestanCAD.Models;
 namespace NegarestanCAD.Services;
 
 /// <summary>
-/// سرویس دریافت، کش حافظه و کش دیسک تایل‌های نقشه ماهواره‌ای (Google Hybrid/Satellite، Esri World Imagery، OpenStreetMap)
-/// همراه با تشخیص خودکار تایل‌های ناموجود Esri و پشتیبانی از زوم دیجیتال نرم روی تایل‌های موجود
+/// سرویس پیشرفته دریافت، کش حافظه/دیسک و دانلود آفلاین تایل‌های نقشه ماهواره‌ای (نسخه 1.6.0):
+/// پشتیبانی از Google، Esri، Esri Wayback (آرشیو تاریخی)، Bing (QuadKey)، Yandex (EPSG:3395)،
+/// OpenTopoMap، OpenStreetMap، Mapbox، نشان و لایه‌های سفارشی پهپاد (Custom XYZ)
 /// </summary>
 public static class SatelliteTileService
 {
     private const double InitialResolution = 156543.03392804097; // متر بر پیکسل در زوم 0 روی استوا
-    private const int MaxMemoryTiles = 500;
+    private const int MaxMemoryTiles = 650;
 
     private static readonly HttpClient Http = CreateHttpClient();
     private static readonly ConcurrentDictionary<string, BitmapImage> MemoryCache = new();
     private static readonly ConcurrentDictionary<string, byte> MissingTiles = new();
     private static readonly ConcurrentDictionary<string, byte> InFlight = new();
     private static readonly SemaphoreSlim DownloadGate = new(8, 8);
+
+    // تنظیمات زنده سرویس‌دهنده‌ها (بروزرسانی از AppSettings)
+    public static string EsriWaybackReleaseId { get; set; } = "64776";
+    public static string MapboxApiKey { get; set; } = string.Empty;
+    public static string NeshanApiKey { get; set; } = string.Empty;
+    public static CustomMapProviderItem? ActiveCustomProvider { get; set; }
+
+    /// <summary>نسخه‌های منتخب آرشیو تاریخی Esri World Imagery Wayback برای مقایسه ساخت‌وساز در سال‌های مختلف</summary>
+    public static readonly (string ReleaseId, string Label)[] WaybackPresets =
+    {
+        ("64776", "آرشیو ۲۰۲۴ (Esri Wayback 2024)"),
+        ("45441", "آرشیو ۲۰۲۳ (Esri Wayback 2023)"),
+        ("23001", "آرشیو ۲۰۲۲ (Esri Wayback 2022)"),
+        ("1034",  "آرشیو ۲۰۲۰ (Esri Wayback 2020)"),
+        ("13161", "آرشیو ۲۰۱۸ (Esri Wayback 2018)"),
+        ("7110",  "آرشیو ۲۰۱۶ (Esri Wayback 2016)"),
+        ("10",    "آرشیو ۲۰۱۴ (Esri Wayback 2014)")
+    };
+
+    public static void ApplySettings(AppSettings settings)
+    {
+        if (settings == null) return;
+        EsriWaybackReleaseId = string.IsNullOrWhiteSpace(settings.EsriWaybackReleaseId) ? "64776" : settings.EsriWaybackReleaseId.Trim();
+        MapboxApiKey = settings.MapboxApiKey?.Trim() ?? string.Empty;
+        NeshanApiKey = settings.NeshanApiKey?.Trim() ?? string.Empty;
+        ActiveCustomProvider = settings.CustomMapProviders?
+            .FirstOrDefault(c => c.Id == settings.ActiveCustomMapId && c.IsEnabled)
+            ?? settings.CustomMapProviders?.FirstOrDefault(c => c.IsEnabled && !string.IsNullOrWhiteSpace(c.UrlTemplate));
+        MissingTiles.Clear();
+    }
 
     public static string TileCacheRoot
     {
@@ -35,18 +67,26 @@ public static class SatelliteTileService
 
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("NegarestanCAD/1.5 (Windows WPF Surveying App)");
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("NegarestanCAD/1.6 (Windows WPF Municipal GIS App)");
         return client;
     }
 
     public static int GetMaxZoom(SatelliteMapProvider provider) => provider switch
     {
-        SatelliteMapProvider.GoogleHybrid => 20,
-        SatelliteMapProvider.GoogleSatellite => 20,
-        SatelliteMapProvider.EsriWorldImagery => 18, // جلوگیری از تایل خاکستری زوم 19 و فعال‌سازی زوم دیجیتال نرم
+        SatelliteMapProvider.GoogleHybrid => 21,
+        SatelliteMapProvider.GoogleSatellite => 21,
+        SatelliteMapProvider.EsriWorldImagery => 20, // هوشمند: در مناطق با پوشش بالا زوم ۱۹/۲۰ واقعی و در سایر مناطق بازگشت خودکار به آخرین زوم واقعی
+        SatelliteMapProvider.EsriWayback => 20,
+        SatelliteMapProvider.BingAerial => 20,
+        SatelliteMapProvider.BingHybrid => 20,
+        SatelliteMapProvider.YandexSatellite => 19,
+        SatelliteMapProvider.OpenTopoMap => 17,
         SatelliteMapProvider.OpenStreetMap => 19,
-        _ => 18
+        SatelliteMapProvider.MapboxSatellite => 21,
+        SatelliteMapProvider.NeshanMap => 19,
+        SatelliteMapProvider.CustomXyz => Math.Clamp(ActiveCustomProvider?.MaxZoom ?? 21, 10, 22),
+        _ => 19
     };
 
     public static string GetProviderDisplayName(SatelliteMapProvider provider) => provider switch
@@ -54,30 +94,132 @@ public static class SatelliteTileService
         SatelliteMapProvider.GoogleHybrid => "Google ماهواره + برچسب فارسی",
         SatelliteMapProvider.GoogleSatellite => "Google ماهواره خالص",
         SatelliteMapProvider.EsriWorldImagery => "Esri World Imagery (ماهواره)",
-        SatelliteMapProvider.OpenStreetMap => "OpenStreetMap (خیابان)",
+        SatelliteMapProvider.EsriWayback => $"Esri Wayback (آرشیو تاریخی {GetWaybackYearLabel()})",
+        SatelliteMapProvider.BingAerial => "Bing Maps ماهواره (مایکروسافت)",
+        SatelliteMapProvider.BingHybrid => "Bing Maps ترکیبی (ماهواره + معابر)",
+        SatelliteMapProvider.YandexSatellite => "Yandex ماهواره (یاندکس)",
+        SatelliteMapProvider.OpenTopoMap => "OpenTopoMap (توپوگرافی و خطوط میزان)",
+        SatelliteMapProvider.OpenStreetMap => "OpenStreetMap (خیابان و معابر)",
+        SatelliteMapProvider.MapboxSatellite => "Mapbox ماهواره (نیازمند API Key)",
+        SatelliteMapProvider.NeshanMap => "نقشه فارسی نشان (نیازمند API Key)",
+        SatelliteMapProvider.CustomXyz => ActiveCustomProvider != null ? $"سفارشی: {ActiveCustomProvider.Name}" : "لایه سفارشی (پهپاد / XYZ)",
         _ => provider.ToString()
     };
+
+    private static string GetWaybackYearLabel()
+    {
+        var match = WaybackPresets.FirstOrDefault(p => p.ReleaseId == EsriWaybackReleaseId);
+        return string.IsNullOrEmpty(match.Label) ? EsriWaybackReleaseId : match.Label.Split('(')[0].Replace("آرشیو", "").Trim();
+    }
 
     public static string GetAttributionText(SatelliteMapProvider provider) => provider switch
     {
         SatelliteMapProvider.GoogleHybrid => "Imagery © Google (Hybrid)",
         SatelliteMapProvider.GoogleSatellite => "Imagery © Google",
         SatelliteMapProvider.EsriWorldImagery => "Imagery © Esri, Maxar, Earthstar Geographics",
+        SatelliteMapProvider.EsriWayback => $"Imagery © Esri Wayback ({EsriWaybackReleaseId})",
+        SatelliteMapProvider.BingAerial => "Imagery © Microsoft Bing Maps",
+        SatelliteMapProvider.BingHybrid => "Imagery © Microsoft Bing Maps (Hybrid)",
+        SatelliteMapProvider.YandexSatellite => "Imagery © Yandex Satellite",
+        SatelliteMapProvider.OpenTopoMap => "© OpenTopoMap (CC-BY-SA) / OpenStreetMap",
         SatelliteMapProvider.OpenStreetMap => "© OpenStreetMap contributors",
+        SatelliteMapProvider.MapboxSatellite => "Imagery © Mapbox / Maxar",
+        SatelliteMapProvider.NeshanMap => "نقشه © نشان (Neshan.org)",
+        SatelliteMapProvider.CustomXyz => ActiveCustomProvider?.Attribution ?? "Custom Tile Layer",
         _ => string.Empty
     };
+
+    /// <summary>تبدیل مختصات تایل (x, y, z) به کلید QuadKey اختصاصی Bing Maps</summary>
+    public static string TileXYToQuadKey(int tileX, int tileY, int levelOfDetail)
+    {
+        var sb = new StringBuilder(levelOfDetail);
+        for (int i = levelOfDetail; i > 0; i--)
+        {
+            char digit = '0';
+            int mask = 1 << (i - 1);
+            if ((tileX & mask) != 0) digit++;
+            if ((tileY & mask) != 0) { digit++; digit++; }
+            sb.Append(digit);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>تبدیل ردیف Y از Web Mercator (EPSG:3857) به Mercator بیضوی یاندکس (EPSG:3395) برای هم‌ترازی دقیق روی UTM</summary>
+    private static int ConvertYToYandexEllipsoidal(int z, int y)
+    {
+        double n = Math.Pow(2.0, z);
+        double latRad = Math.Atan(Math.Sinh(Math.PI * (1.0 - 2.0 * (y + 0.5) / n)));
+        const double e = 0.0818191908426215; // WGS84 eccentricity
+        double eSin = e * Math.Sin(latRad);
+        double factor = Math.Pow((1.0 - eSin) / (1.0 + eSin), e * 0.5);
+        double merc = Math.Tan(Math.PI / 4.0 + latRad / 2.0) * factor;
+        double yYandex = (1.0 - Math.Log(merc) / Math.PI) * 0.5 * n;
+        return Math.Clamp((int)Math.Floor(yYandex), 0, (1 << z) - 1);
+    }
 
     public static string BuildTileUrl(SatelliteMapProvider provider, int z, int x, int y)
     {
         int sub = Math.Abs((x + y) % 4);
-        return provider switch
+        string abc = (Math.Abs(x + y) % 3) switch { 0 => "a", 1 => "b", _ => "c" };
+
+        switch (provider)
         {
-            SatelliteMapProvider.GoogleHybrid => $"https://mt{sub}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}&hl=fa",
-            SatelliteMapProvider.GoogleSatellite => $"https://mt{sub}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
-            SatelliteMapProvider.EsriWorldImagery => $"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-            SatelliteMapProvider.OpenStreetMap => $"https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-            _ => $"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-        };
+            case SatelliteMapProvider.GoogleHybrid:
+                return $"https://mt{sub}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}&hl=fa";
+
+            case SatelliteMapProvider.GoogleSatellite:
+                return $"https://mt{sub}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}";
+
+            case SatelliteMapProvider.EsriWorldImagery:
+                return $"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+
+            case SatelliteMapProvider.EsriWayback:
+                return $"https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/{EsriWaybackReleaseId}/{z}/{y}/{x}";
+
+            case SatelliteMapProvider.BingAerial:
+                return $"https://ecn.t{sub}.tiles.virtualearth.net/tiles/a{TileXYToQuadKey(x, y, z)}.jpeg?g=14127";
+
+            case SatelliteMapProvider.BingHybrid:
+                return $"https://ecn.t{sub}.tiles.virtualearth.net/tiles/h{TileXYToQuadKey(x, y, z)}.jpeg?g=14127&mkt=fa-IR";
+
+            case SatelliteMapProvider.YandexSatellite:
+            {
+                int yy = ConvertYToYandexEllipsoidal(z, y);
+                int ySub = (Math.Abs(x + y) % 4) + 1;
+                return $"https://sat0{ySub}.maps.yandex.net/tiles?l=sat&v=3.1124.0&x={x}&y={yy}&z={z}&lang=en_US";
+            }
+
+            case SatelliteMapProvider.OpenTopoMap:
+                return $"https://{abc}.tile.opentopomap.org/{z}/{x}/{y}.png";
+
+            case SatelliteMapProvider.OpenStreetMap:
+                return $"https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+            case SatelliteMapProvider.MapboxSatellite:
+                if (string.IsNullOrWhiteSpace(MapboxApiKey)) return string.Empty;
+                return $"https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/256/{z}/{x}/{y}?access_token={Uri.EscapeDataString(MapboxApiKey)}";
+
+            case SatelliteMapProvider.NeshanMap:
+                if (string.IsNullOrWhiteSpace(NeshanApiKey)) return string.Empty;
+                return $"https://static.neshan.org/sdk/tiles/v1/neshan-day/{z}/{x}/{y}.png?api-key={Uri.EscapeDataString(NeshanApiKey)}";
+
+            case SatelliteMapProvider.CustomXyz:
+            {
+                string tpl = ActiveCustomProvider?.UrlTemplate ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(tpl)) return string.Empty;
+                int tmsY = (1 << z) - 1 - y;
+                return tpl
+                    .Replace("{z}", z.ToString(), StringComparison.OrdinalIgnoreCase)
+                    .Replace("{x}", x.ToString(), StringComparison.OrdinalIgnoreCase)
+                    .Replace("{y}", y.ToString(), StringComparison.OrdinalIgnoreCase)
+                    .Replace("{-y}", tmsY.ToString(), StringComparison.OrdinalIgnoreCase)
+                    .Replace("{s}", abc, StringComparison.OrdinalIgnoreCase)
+                    .Replace("{q}", TileXYToQuadKey(x, y, z), StringComparison.OrdinalIgnoreCase);
+            }
+
+            default:
+                return $"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+        }
     }
 
     #region ریاضیات Web Mercator (EPSG:3857)
@@ -118,18 +260,33 @@ public static class SatelliteTileService
         return Math.Clamp(z, 2.0, 22.0);
     }
 
+    public static (int x, int y) LatLonToTileXY(double latDeg, double lonDeg, int z)
+    {
+        var (px, py) = LatLonToWorldPixels(latDeg, lonDeg, z);
+        int maxTile = (1 << z) - 1;
+        return (Math.Clamp((int)Math.Floor(px / 256.0), 0, maxTile),
+                Math.Clamp((int)Math.Floor(py / 256.0), 0, maxTile));
+    }
+
     #endregion
 
+    private static string GetProviderCacheTag(SatelliteMapProvider provider) => provider switch
+    {
+        SatelliteMapProvider.EsriWayback => $"EsriWayback_{EsriWaybackReleaseId}",
+        SatelliteMapProvider.CustomXyz => $"Custom_{ActiveCustomProvider?.Id ?? "default"}",
+        _ => provider.ToString()
+    };
+
     private static string GetCacheKey(SatelliteMapProvider provider, int z, int x, int y)
-        => $"{provider}_{z}_{x}_{y}";
+        => $"{GetProviderCacheTag(provider)}_{z}_{x}_{y}";
 
     private static string GetDiskPath(SatelliteMapProvider provider, int z, int x, int y)
-        => Path.Combine(TileCacheRoot, provider.ToString(), z.ToString(), $"{x}_{y}.tile");
+        => Path.Combine(TileCacheRoot, GetProviderCacheTag(provider), z.ToString(), $"{x}_{y}.tile");
 
-    /// <summary>تشخیص تایل خاکستری «Map data not yet available» در سرور Esri برای جلوگیری از نمایش صفحه خاکستری</summary>
+    /// <summary>تشخیص تایل خاکستری «Map data not yet available» در سرور Esri و Wayback</summary>
     private static bool IsEsriNoDataTile(SatelliteMapProvider provider, int z, byte[] bytes, BitmapImage bmp)
     {
-        if (provider != SatelliteMapProvider.EsriWorldImagery || z < 14) return false;
+        if ((provider != SatelliteMapProvider.EsriWorldImagery && provider != SatelliteMapProvider.EsriWayback) || z < 14) return false;
         if (bytes.Length > 7500) return false;
 
         try
@@ -149,13 +306,9 @@ public static class SatelliteTileService
             }
             return true;
         }
-        catch
-        {
-            return false;
-        }
+        catch { return false; }
     }
 
-    /// <summary>تلاش برای دریافت فوری تایل از حافظه یا دیسک؛ در صورت نبود، دانلود ناهمزمان شروع می‌شود</summary>
     public static BitmapImage? TryGetTile(SatelliteMapProvider provider, int z, int x, int y, Action? onDownloaded = null)
     {
         int maxTile = 1 << z;
@@ -185,6 +338,9 @@ public static class SatelliteTileService
             }
         }
 
+        string url = BuildTileUrl(provider, z, x, y);
+        if (string.IsNullOrWhiteSpace(url)) return null;
+
         if (InFlight.TryAdd(key, 1))
         {
             _ = Task.Run(async () =>
@@ -192,7 +348,6 @@ public static class SatelliteTileService
                 await DownloadGate.WaitAsync().ConfigureAwait(false);
                 try
                 {
-                    string url = BuildTileUrl(provider, z, x, y);
                     byte[] bytes = await Http.GetByteArrayAsync(url).ConfigureAwait(false);
                     var bmp = LoadBitmapFromBytes(bytes);
                     if (bmp != null && !IsEsriNoDataTile(provider, z, bytes, bmp))
@@ -207,6 +362,11 @@ public static class SatelliteTileService
                         onDownloaded?.Invoke();
                     }
                 }
+                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound || ex.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                {
+                    MissingTiles[key] = 1;
+                    onDownloaded?.Invoke();
+                }
                 catch { }
                 finally
                 {
@@ -219,7 +379,6 @@ public static class SatelliteTileService
         return null;
     }
 
-    /// <summary>دریافت همگام تایل‌ها برای پرینت رسمی (با تایم‌اوت کوتاه تا چاپ هرگز قفل نشود)</summary>
     public static BitmapImage? GetTileForPrint(SatelliteMapProvider provider, int z, int x, int y)
     {
         int maxTile = 1 << z;
@@ -243,9 +402,11 @@ public static class SatelliteTileService
             }
         }
 
+        string url = BuildTileUrl(provider, z, x, y);
+        if (string.IsNullOrWhiteSpace(url)) return null;
+
         try
         {
-            string url = BuildTileUrl(provider, z, x, y);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             byte[] bytes = Http.GetByteArrayAsync(url, cts.Token).GetAwaiter().GetResult();
             var bmp = LoadBitmapFromBytes(bytes);
@@ -261,6 +422,92 @@ public static class SatelliteTileService
 
         return null;
     }
+
+    #region دانلود آفلاین نقشه ماهواره‌ای برای محدوده انتخابی (نسخه 1.6.0)
+
+    public static int EstimateAreaTileCount(double minLat, double maxLat, double minLon, double maxLon, int minZoom, int maxZoom)
+    {
+        int total = 0;
+        for (int z = minZoom; z <= maxZoom; z++)
+        {
+            var (x1, y1) = LatLonToTileXY(maxLat, minLon, z);
+            var (x2, y2) = LatLonToTileXY(minLat, maxLon, z);
+            int w = Math.Abs(x2 - x1) + 1;
+            int h = Math.Abs(y2 - y1) + 1;
+            total += w * h;
+        }
+        return total;
+    }
+
+    public static async Task<(int downloaded, int skipped, int failed)> DownloadAreaTilesAsync(
+        SatelliteMapProvider provider,
+        double minLat, double maxLat, double minLon, double maxLon,
+        int minZoom, int maxZoom,
+        IProgress<(int done, int total, int downloaded, int skipped)>? progress,
+        CancellationToken ct)
+    {
+        int cappedMaxZ = Math.Min(maxZoom, GetMaxZoom(provider));
+        var jobs = new List<(int z, int x, int y)>();
+
+        for (int z = minZoom; z <= cappedMaxZ; z++)
+        {
+            var (x1, y1) = LatLonToTileXY(maxLat, minLon, z);
+            var (x2, y2) = LatLonToTileXY(minLat, maxLon, z);
+            int sx = Math.Min(x1, x2), ex = Math.Max(x1, x2);
+            int sy = Math.Min(y1, y2), ey = Math.Max(y1, y2);
+            for (int x = sx; x <= ex; x++)
+                for (int y = sy; y <= ey; y++)
+                    jobs.Add((z, x, y));
+        }
+
+        int total = jobs.Count;
+        int done = 0, downloaded = 0, skipped = 0, failed = 0;
+
+        using var gate = new SemaphoreSlim(6, 6);
+        var tasks = jobs.Select(async job =>
+        {
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                string diskPath = GetDiskPath(provider, job.z, job.x, job.y);
+                if (File.Exists(diskPath))
+                {
+                    Interlocked.Increment(ref skipped);
+                }
+                else
+                {
+                    string url = BuildTileUrl(provider, job.z, job.x, job.y);
+                    if (!string.IsNullOrWhiteSpace(url))
+                    {
+                        byte[] bytes = await Http.GetByteArrayAsync(url, ct).ConfigureAwait(false);
+                        if (bytes.Length > 64)
+                        {
+                            SaveToDiskQuietly(diskPath, bytes);
+                            Interlocked.Increment(ref downloaded);
+                        }
+                        else Interlocked.Increment(ref failed);
+                    }
+                    else Interlocked.Increment(ref failed);
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { Interlocked.Increment(ref failed); }
+            finally
+            {
+                int d = Interlocked.Increment(ref done);
+                progress?.Report((d, total, Volatile.Read(ref downloaded), Volatile.Read(ref skipped)));
+                gate.Release();
+            }
+        });
+
+        try { await Task.WhenAll(tasks).ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
+
+        return (downloaded, skipped, failed);
+    }
+
+    #endregion
 
     public static long GetDiskCacheSizeBytes()
     {
@@ -290,7 +537,7 @@ public static class SatelliteTileService
     {
         if (MemoryCache.Count >= MaxMemoryTiles)
         {
-            foreach (var oldKey in MemoryCache.Keys.Take(120))
+            foreach (var oldKey in MemoryCache.Keys.Take(150))
                 MemoryCache.TryRemove(oldKey, out _);
         }
         MemoryCache[key] = bmp;

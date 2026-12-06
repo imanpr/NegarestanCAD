@@ -1,3 +1,4 @@
+using System.Windows.Controls;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
@@ -95,8 +96,27 @@ public class CadCanvasControl : FrameworkElement
     public event Action<IReadOnlyList<WorldPoint>, bool>? PolylinePickedFromDwg;
     public event Action<string>? FeatureSelectedByClick;
     public event Action<double, double, double, double, double>? DimensionCreated;
+    public event Action<string?>? DimensionSelected;
+    public event Action<string, double>? DimensionOffsetDragged;
+    public event Action<string>? DimensionDeleteRequested;
+    public event Action? ClearAllDimensionsRequested;
     public event Action<double, double>? PinClickedToAdd;
+    public event Action<string?>? PinSelected;
+    public event Action<string, double, double>? PinDragged;
+    public event Action<string>? PinEditRequested;
+    public event Action<string>? PinDeleteRequested;
+    public event Action? ClearAllPinsRequested;
+
+    private string? _draggingDimId;
+    private string? _draggingPinId;
     public event Action<LandUseMatchInfo>? LandUseInspected;
+
+    public string? SelectedDimensionId { get; set; }
+    public string? SelectedPinId { get; set; }
+
+    private Point _rightDownScreen;
+    private bool _isRightPanning;
+    private bool _rightDragged;
 
     public CadCanvasControl()
     {
@@ -444,6 +464,61 @@ public class CadCanvasControl : FrameworkElement
             }
         }
 
+        // دبل‌کلیک روی پین در حالت جابجایی برای ویرایش عنوان/یادداشت
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 && ToolMode == CanvasToolMode.Pan)
+        {
+            var hitPinDbl = FindPinAt(pos);
+            if (hitPinDbl != null)
+            {
+                PinEditRequested?.Invoke(hitPinDbl.Id);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        // انتخاب و درگ دایمنشن یا پین با کلیک چپ در حالت جابجایی
+        if (e.ChangedButton == MouseButton.Left && e.ClickCount == 1 && ToolMode == CanvasToolMode.Pan)
+        {
+            var hitDim = FindDimensionAt(pos);
+            if (hitDim != null)
+            {
+                SelectedDimensionId = hitDim.Id;
+                SelectedPinId = null;
+                _draggingDimId = hitDim.Id;
+                PointDragStarted?.Invoke();
+                CaptureMouse();
+                Cursor = Cursors.SizeAll;
+                DimensionSelected?.Invoke(hitDim.Id);
+                PinSelected?.Invoke(null);
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+            var hitPin = FindPinAt(pos);
+            if (hitPin != null)
+            {
+                SelectedPinId = hitPin.Id;
+                SelectedDimensionId = null;
+                _draggingPinId = hitPin.Id;
+                PointDragStarted?.Invoke();
+                CaptureMouse();
+                Cursor = Cursors.SizeAll;
+                PinSelected?.Invoke(hitPin.Id);
+                DimensionSelected?.Invoke(null);
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+            if (SelectedDimensionId != null || SelectedPinId != null)
+            {
+                SelectedDimensionId = null;
+                SelectedPinId = null;
+                DimensionSelected?.Invoke(null);
+                PinSelected?.Invoke(null);
+                InvalidateVisual();
+            }
+        }
+
         if (e.ChangedButton == MouseButton.Middle ||
             e.ChangedButton == MouseButton.Right ||
             (e.ChangedButton == MouseButton.Left && ToolMode == CanvasToolMode.Pan))
@@ -454,6 +529,9 @@ public class CadCanvasControl : FrameworkElement
                 return;
             }
             _isPanning = true;
+            _isRightPanning = e.ChangedButton == MouseButton.Right;
+            _rightDownScreen = pos;
+            _rightDragged = false;
             _lastMouseScreen = pos;
             CaptureMouse();
             Cursor = Cursors.Hand;
@@ -522,11 +600,37 @@ public class CadCanvasControl : FrameworkElement
 
         if (_isPanning)
         {
+            if (_isRightPanning && !_rightDragged &&
+                (Math.Abs(pos.X - _rightDownScreen.X) > 4.0 || Math.Abs(pos.Y - _rightDownScreen.Y) > 4.0))
+            {
+                _rightDragged = true;
+            }
             _panOffsetX += (pos.X - _lastMouseScreen.X);
             _panOffsetY += (pos.Y - _lastMouseScreen.Y);
             _lastMouseScreen = pos;
             InvalidateVisual();
             RaiseViewportChanged();
+            return;
+        }
+
+        if (_draggingDimId != null)
+        {
+            var dim = _dimensions.FirstOrDefault(d => d.Id == _draggingDimId);
+            if (dim != null)
+            {
+                var wp = ScreenToWorld(pos);
+                double newOff = ComputeSignedOffset(new WorldPoint(dim.X1, dim.Y1), new WorldPoint(dim.X2, dim.Y2), wp);
+                DimensionOffsetDragged?.Invoke(_draggingDimId, newOff);
+                InvalidateVisual();
+            }
+            return;
+        }
+
+        if (_draggingPinId != null)
+        {
+            var wp = ScreenToWorld(pos);
+            PinDragged?.Invoke(_draggingPinId, wp.X, wp.Y);
+            InvalidateVisual();
             return;
         }
 
@@ -583,6 +687,15 @@ public class CadCanvasControl : FrameworkElement
     {
         base.OnMouseUp(e);
 
+        if (_draggingDimId != null || _draggingPinId != null)
+        {
+            _draggingDimId = null;
+            _draggingPinId = null;
+            ReleaseMouseCapture();
+            Cursor = Cursors.Cross;
+            return;
+        }
+
         if (_draggingPointIndex >= 0)
         {
             _draggingPointIndex = -1;
@@ -593,10 +706,17 @@ public class CadCanvasControl : FrameworkElement
 
         if (_isPanning)
         {
+            bool wasRightClick = _isRightPanning && !_rightDragged && e.ChangedButton == MouseButton.Right;
             _isPanning = false;
+            _isRightPanning = false;
             ReleaseMouseCapture();
             Cursor = Cursors.Cross;
             InvalidateCadCache();
+
+            if (wasRightClick)
+            {
+                TryShowAnnotationContextMenu(e.GetPosition(this));
+            }
         }
     }
 
@@ -1003,7 +1123,11 @@ public class CadCanvasControl : FrameworkElement
     private void RenderDimensions(DrawingContext dc)
     {
         foreach (var d in _dimensions)
-            DrawSingleDimension(dc, new WorldPoint(d.X1, d.Y1), new WorldPoint(d.X2, d.Y2), d.OffsetDistance, ParseHexColor(d.ColorHex, Color.FromRgb(34, 197, 94)));
+        {
+            bool isSel = d.Id == SelectedDimensionId;
+            Color dimColor = isSel ? Color.FromRgb(239, 68, 68) : ParseHexColor(d.ColorHex, Color.FromRgb(34, 197, 94));
+            DrawSingleDimension(dc, new WorldPoint(d.X1, d.Y1), new WorldPoint(d.X2, d.Y2), d.OffsetDistance, dimColor, isSel);
+        }
 
         if (ToolMode == CanvasToolMode.Dimension && _dimTempPoints.Count >= 1 && _hasMousePosition)
         {
@@ -1023,7 +1147,7 @@ public class CadCanvasControl : FrameworkElement
         }
     }
 
-    private void DrawSingleDimension(DrawingContext dc, WorldPoint p1, WorldPoint p2, double offsetWorld, Color color)
+    private void DrawSingleDimension(DrawingContext dc, WorldPoint p1, WorldPoint p2, double offsetWorld, Color color, bool isSelected = false)
     {
         double dx = p2.X - p1.X, dy = p2.Y - p1.Y;
         double dist = Math.Sqrt(dx * dx + dy * dy);
@@ -1039,7 +1163,7 @@ public class CadCanvasControl : FrameworkElement
         Point so2 = WorldToScreen(o2.X, o2.Y);
 
         var extPen = new Pen(new SolidColorBrush(Color.FromArgb(180, color.R, color.G, color.B)), 1.2) { DashStyle = DashStyles.Dot };
-        var mainPen = new Pen(new SolidColorBrush(color), 2.0);
+        var mainPen = new Pen(new SolidColorBrush(color), isSelected ? 3.2 : 2.0);
         dc.DrawLine(extPen, sp1, so1);
         dc.DrawLine(extPen, sp2, so2);
         dc.DrawLine(mainPen, so1, so2);
@@ -1058,10 +1182,116 @@ public class CadCanvasControl : FrameworkElement
         foreach (var pin in _pins)
         {
             Point sp = WorldToScreen(pin.Easting, pin.Northing);
-            Color c = ParseHexColor(pin.ColorHex, Color.FromRgb(245, 158, 11));
+            bool isSel = pin.Id == SelectedPinId;
+            Color c = isSel ? Color.FromRgb(239, 68, 68) : ParseHexColor(pin.ColorHex, Color.FromRgb(245, 158, 11));
+            if (isSel)
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(65, 239, 68, 68)), new Pen(new SolidColorBrush(c), 2.0), sp, 11.5, 11.5);
             dc.DrawEllipse(new SolidColorBrush(c), new Pen(Brushes.White, 2.0), sp, 6.5, 6.5);
             string label = string.IsNullOrWhiteSpace(pin.Note) ? $"📌 {pin.Title}" : $"📌 {pin.Title} — {pin.Note}";
             DrawBadge(dc, new Point(sp.X, sp.Y - 22), label, Color.FromArgb(230, 30, 41, 59), Colors.White, 11.0, FontWeights.SemiBold, c);
+        }
+    }
+
+    private CadDimensionItem? FindDimensionAt(Point screenPos, double hitTolerancePx = 12.0)
+    {
+        for (int i = _dimensions.Count - 1; i >= 0; i--)
+        {
+            var d = _dimensions[i];
+            double dx = d.X2 - d.X1, dy = d.Y2 - d.Y1;
+            double dist = Math.Sqrt(dx * dx + dy * dy);
+            if (dist < 1e-6) continue;
+            double nx = -dy / dist, ny = dx / dist;
+            Point sp1 = WorldToScreen(d.X1, d.Y1);
+            Point sp2 = WorldToScreen(d.X2, d.Y2);
+            Point so1 = WorldToScreen(d.X1 + nx * d.OffsetDistance, d.Y1 + ny * d.OffsetDistance);
+            Point so2 = WorldToScreen(d.X2 + nx * d.OffsetDistance, d.Y2 + ny * d.OffsetDistance);
+            Point mid = new((so1.X + so2.X) * 0.5, (so1.Y + so2.Y) * 0.5);
+
+            if ((Math.Abs(screenPos.X - mid.X) <= 38.0 && Math.Abs(screenPos.Y - mid.Y) <= 16.0) ||
+                DistPointToSegmentScreen(screenPos, so1, so2) <= hitTolerancePx ||
+                DistPointToSegmentScreen(screenPos, sp1, so1) <= 9.0 ||
+                DistPointToSegmentScreen(screenPos, sp2, so2) <= 9.0)
+                return d;
+        }
+        return null;
+    }
+
+    private MapAnnotationPin? FindPinAt(Point screenPos)
+    {
+        for (int i = _pins.Count - 1; i >= 0; i--)
+        {
+            var pin = _pins[i];
+            Point sp = WorldToScreen(pin.Easting, pin.Northing);
+            double d2 = (screenPos.X - sp.X) * (screenPos.X - sp.X) + (screenPos.Y - sp.Y) * (screenPos.Y - sp.Y);
+            if (d2 <= 16.0 * 16.0 || (Math.Abs(screenPos.X - sp.X) <= 64.0 && Math.Abs(screenPos.Y - (sp.Y - 22.0)) <= 16.0))
+                return pin;
+        }
+        return null;
+    }
+
+    private static double DistPointToSegmentScreen(Point p, Point a, Point b)
+    {
+        double vx = b.X - a.X, vy = b.Y - a.Y;
+        double lenSq = vx * vx + vy * vy;
+        if (lenSq < 1e-9) return Math.Sqrt((p.X - a.X) * (p.X - a.X) + (p.Y - a.Y) * (p.Y - a.Y));
+        double t = Math.Clamp(((p.X - a.X) * vx + (p.Y - a.Y) * vy) / lenSq, 0.0, 1.0);
+        double px = a.X + t * vx, py = a.Y + t * vy;
+        return Math.Sqrt((p.X - px) * (p.X - px) + (p.Y - py) * (p.Y - py));
+    }
+
+    private void TryShowAnnotationContextMenu(Point screenPos)
+    {
+        var hitDim = FindDimensionAt(screenPos);
+        if (hitDim != null)
+        {
+            SelectedDimensionId = hitDim.Id;
+            SelectedPinId = null;
+            DimensionSelected?.Invoke(hitDim.Id);
+            PinSelected?.Invoke(null);
+            InvalidateVisual();
+
+            var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, FontFamily = App.PersianFontFamily };
+            var miDel = new MenuItem { Header = $"🗑️ حذف این دایمنشن ({PersianTextHelper.FormatNumber(hitDim.PlanarDistance, 2, UsePersianDigits)} متر)" };
+            miDel.Click += (_, _) => DimensionDeleteRequested?.Invoke(hitDim.Id);
+            menu.Items.Add(miDel);
+
+            if (_dimensions.Count > 1)
+            {
+                menu.Items.Add(new Separator());
+                var miAll = new MenuItem { Header = $"🧹 حذف همه دایمنشن‌ها ({_dimensions.Count} عدد)" };
+                miAll.Click += (_, _) => ClearAllDimensionsRequested?.Invoke();
+                menu.Items.Add(miAll);
+            }
+
+            menu.PlacementTarget = this;
+            menu.IsOpen = true;
+            return;
+        }
+
+        var hitPin = FindPinAt(screenPos);
+        if (hitPin != null)
+        {
+            SelectedPinId = hitPin.Id;
+            SelectedDimensionId = null;
+            PinSelected?.Invoke(hitPin.Id);
+            DimensionSelected?.Invoke(null);
+            InvalidateVisual();
+
+            var menu = new ContextMenu { FlowDirection = FlowDirection.RightToLeft, FontFamily = App.PersianFontFamily };
+            var miDel = new MenuItem { Header = $"🗑️ حذف این پین («{hitPin.Title}»)" };
+            miDel.Click += (_, _) => PinDeleteRequested?.Invoke(hitPin.Id);
+            menu.Items.Add(miDel);
+
+            if (_pins.Count > 1)
+            {
+                menu.Items.Add(new Separator());
+                var miAll = new MenuItem { Header = $"🧹 حذف همه پین‌ها ({_pins.Count} عدد)" };
+                miAll.Click += (_, _) => ClearAllPinsRequested?.Invoke();
+                menu.Items.Add(miAll);
+            }
+
+            menu.PlacementTarget = this;
+            menu.IsOpen = true;
         }
     }
 

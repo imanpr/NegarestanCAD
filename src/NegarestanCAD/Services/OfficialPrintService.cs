@@ -290,6 +290,20 @@ public static class OfficialPrintService
         ((IAddChild)pageContent).AddChild(page);
         fixedDoc.Pages.Add(pageContent);
 
+        var singleFeat = featuresToPrint?.FirstOrDefault();
+        if (settings.ShowAttachmentsPage && singleFeat != null && singleFeat.Attachments.Count > 0)
+        {
+            var attGrid = BuildAttachmentsPageVisual(singleFeat, settings, persianDigits);
+            attGrid.Measure(targetSize);
+            attGrid.Arrange(new Rect(0, 0, targetSize.Width, targetSize.Height));
+            attGrid.UpdateLayout();
+            var page2 = new FixedPage { Width = targetSize.Width, Height = targetSize.Height };
+            page2.Children.Add(attGrid);
+            var pc2 = new PageContent();
+            ((IAddChild)pc2).AddChild(page2);
+            fixedDoc.Pages.Add(pc2);
+        }
+
         dlg.PrintDocument(fixedDoc.DocumentPaginator, settings.ProjectTitle);
         return true;
     }
@@ -599,7 +613,6 @@ public static class OfficialPrintService
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
-
         double totalArea = features.Where(f => f.Metrics.IsPolygonClosed)
             .Sum(f => settings.UseGroundArea ? f.Metrics.GroundAreaSqMeters : f.Metrics.PlanarAreaSqMeters);
         double totalOverlap = overlaps.Sum(o => o.OverlapAreaSqMeters);
@@ -662,6 +675,14 @@ public static class OfficialPrintService
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+        bool hasMapsQr = settings.ShowQrCode && singleFeature != null && singleFeature.Points.Count > 0;
+        bool hasGeoQr = settings.ShowGeoJsonQrCode && singleFeature != null && singleFeature.Points.Count > 0;
+        bool hasQr = hasMapsQr || hasGeoQr;
+        if (hasQr)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        }
 
         double area = settings.UseGroundArea ? metrics.GroundAreaSqMeters : metrics.PlanarAreaSqMeters;
         double hectares = area / 10000.0;
@@ -693,6 +714,17 @@ public static class OfficialPrintService
                 Margin = new Thickness(0, 3, 0, 0),
                 Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85))
             });
+            if (singleFeature != null && singleFeature.ReformAreaSqMeters > 0.01)
+            {
+                sumStack.Children.Add(new TextBlock
+                {
+                    Text = $"اصلاحی / در مسیر تعریض ({Math.Abs(singleFeature.OffsetMeters):0.##} متر): {PersianTextHelper.FormatNumber(singleFeature.ReformAreaSqMeters, 2, persianDigits)} مترمربع   |   باقیمانده مفید ملک: {PersianTextHelper.FormatNumber(singleFeature.NetRemainingAreaSqMeters, 2, persianDigits)} مترمربع",
+                    FontSize = 9.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(0, 2, 0, 0),
+                    Foreground = new SolidColorBrush(Color.FromRgb(185, 28, 28))
+                });
+            }
         }
         else
         {
@@ -730,6 +762,78 @@ public static class OfficialPrintService
         var sigBorder = BuildSignatureBlock(settings);
         Grid.SetColumn(sigBorder, 2);
         grid.Children.Add(sigBorder);
+
+                if (hasQr && singleFeature != null)
+        {
+            var qrRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            if (hasMapsQr)
+            {
+                double cLat = singleFeature.Points.Average(p => p.Latitude);
+                double cLon = singleFeature.Points.Average(p => p.Longitude);
+                string mapsUrl = $"https://maps.google.com/?q={cLat.ToString("F6", System.Globalization.CultureInfo.InvariantCulture)},{cLon.ToString("F6", System.Globalization.CultureInfo.InvariantCulture)}";
+                var qrImg = QrCodeGeneratorService.CreateQrDrawingImage(mapsUrl);
+                if (qrImg != null)
+                {
+                    var qrBorder = new Border
+                    {
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                        BorderThickness = new Thickness(0.8),
+                        Background = Brushes.White,
+                        Padding = new Thickness(4),
+                        Margin = new Thickness(0, 0, hasGeoQr ? 5 : 0, 0)
+                    };
+                    var qrStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                    qrStack.Children.Add(new Image { Source = qrImg, Width = 54, Height = 54, Stretch = Stretch.Uniform });
+                    qrStack.Children.Add(new TextBlock
+                    {
+                        Text = "گوگل‌مپ (مرکز)",
+                        FontSize = 7.0,
+                        FontWeight = FontWeights.SemiBold,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                        Margin = new Thickness(0, 2, 0, 0)
+                    });
+                    qrBorder.Child = qrStack;
+                    qrRow.Children.Add(qrBorder);
+                }
+            }
+
+            if (hasGeoQr)
+            {
+                string geoUrl = QrCodeGeneratorService.BuildGeoJsonIoUrl(singleFeature.Points, singleFeature.IsClosedPolygon);
+                var geoImg = QrCodeGeneratorService.CreateQrDrawingImage(geoUrl);
+                if (geoImg != null)
+                {
+                    var geoBorder = new Border
+                    {
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(14, 165, 233)),
+                        BorderThickness = new Thickness(0.9),
+                        Background = Brushes.White,
+                        Padding = new Thickness(4)
+                    };
+                    var geoStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                    geoStack.Children.Add(new Image { Source = geoImg, Width = 54, Height = 54, Stretch = Stretch.Uniform });
+                    geoStack.Children.Add(new TextBlock
+                    {
+                        Text = "محدوده (گوشه‌ها)",
+                        FontSize = 7.0,
+                        FontWeight = FontWeights.SemiBold,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Foreground = new SolidColorBrush(Color.FromRgb(3, 105, 161)),
+                        Margin = new Thickness(0, 2, 0, 0)
+                    });
+                    geoBorder.Child = geoStack;
+                    qrRow.Children.Add(geoBorder);
+                }
+            }
+
+            if (qrRow.Children.Count > 0)
+            {
+                Grid.SetColumn(qrRow, 4);
+                grid.Children.Add(qrRow);
+            }
+        }
 
         return grid;
     }
@@ -1000,7 +1104,8 @@ public static class OfficialPrintService
 
             double cx = (minX + maxX) * 0.5;
             double cy = (minY + maxY) * 0.5;
-            double scale = Math.Min((w * 0.86) / Math.Max(1.0, maxX - minX), (h * 0.80) / Math.Max(1.0, maxY - minY));
+            double zoomOut = Math.Clamp(_settings.PrintZoomOutFactor <= 0 ? 1.0 : _settings.PrintZoomOutFactor, 0.5, 6.0);
+            double scale = Math.Min((w * 0.86) / Math.Max(1.0, maxX - minX), (h * 0.80) / Math.Max(1.0, maxY - minY)) / zoomOut;
             Point W2S(double wx, double wy) => new((wx - cx) * scale + w * 0.5, -(wy - cy) * scale + h * 0.48);
 
             if (_settings.IncludeDwgUnderlay && _cad != null)
@@ -1263,7 +1368,8 @@ public static class OfficialPrintService
 
                 double latSpanM = Math.Max(35.0, (maxLat - minLat) * 111320.0);
                 double lonSpanM = Math.Max(35.0, (maxLon - minLon) * 111320.0 * Math.Cos(cLat * Math.PI / 180.0));
-                double mpp = Math.Max(lonSpanM / (w * 0.72), latSpanM / (h * 0.72));
+                double zoomOut = Math.Clamp(_settings.PrintZoomOutFactor <= 0 ? 1.0 : _settings.PrintZoomOutFactor, 0.5, 6.0);
+                double mpp = Math.Max(lonSpanM / (w * 0.72), latSpanM / (h * 0.72)) * zoomOut;
                 zoom = SatelliteTileService.ZoomFromMetersPerPixel(cLat, mpp);
             }
 
@@ -1440,4 +1546,228 @@ public static class OfficialPrintService
             DrawScaleBarShared(dc, this, new Point(18, h - 20), pxPerMeter, lightBg: false);
         }
     }
+
+    /// <summary>ساخت صفحه دوم چاپ رسمی جهت نمایش تصاویر بازدید میدانی و مدارک پیوست‌شده به ملک</summary>
+    public static Grid BuildAttachmentsPageVisual(SurveyFeature feature, PrintSettings settings, bool persianDigits)
+    {
+        Size pageSize = GetPageSizeDips(settings);
+        const double margin = 24.0;
+        var root = new Grid { Width = pageSize.Width, Height = pageSize.Height, Background = Brushes.White, FlowDirection = FlowDirection.RightToLeft };
+        TextElement.SetFontFamily(root, App.PersianFontFamily);
+
+        var frame = new Border
+        {
+            Margin = new Thickness(margin),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
+            BorderThickness = new Thickness(1.6),
+            Padding = new Thickness(14)
+        };
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var titleBar = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(30, 58, 95)),
+            Padding = new Thickness(12, 8, 12, 8),
+            Margin = new Thickness(0, 0, 0, 12)
+        };
+        titleBar.Child = new TextBlock
+        {
+            Text = $"پیوست تصاویر و مدارک میدانی — {feature.EffectiveOwnerName}" +
+                   (string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "" : $" | پلاک {feature.ParcelNumber}"),
+            Foreground = Brushes.White,
+            FontSize = 13,
+            FontWeight = FontWeights.Bold
+        };
+        Grid.SetRow(titleBar, 0);
+        layout.Children.Add(titleBar);
+
+        var wrap = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        double cardW = (pageSize.Width - margin * 2 - 64) / 2.0;
+        double cardH = (pageSize.Height - margin * 2 - 120) / 2.0;
+
+        foreach (var att in feature.Attachments.Take(4))
+        {
+            if (string.IsNullOrWhiteSpace(att.FilePath) || !File.Exists(att.FilePath)) continue;
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.UriSource = new Uri(att.FilePath, UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+
+                var card = new Border
+                {
+                    Width = cardW, Height = cardH,
+                    Margin = new Thickness(6),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(6),
+                    Background = new SolidColorBrush(Color.FromRgb(248, 250, 252))
+                };
+                var g = new Grid();
+                g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var img = new Image { Source = bmp, Stretch = Stretch.Uniform };
+                Grid.SetRow(img, 0);
+                var cap = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(att.Caption) ? Path.GetFileName(att.FilePath) : att.Caption,
+                    FontSize = 10, FontWeight = FontWeights.SemiBold,
+                    HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0),
+                    Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59))
+                };
+                Grid.SetRow(cap, 1);
+                g.Children.Add(img); g.Children.Add(cap);
+                card.Child = g;
+                wrap.Children.Add(card);
+            }
+            catch { }
+        }
+
+        Grid.SetRow(wrap, 1);
+        layout.Children.Add(wrap);
+        frame.Child = layout;
+        root.Children.Add(frame);
+
+        root.Children.Add(new TextBlock
+        {
+            Text = "توسعه یافته توسط شهرداری بریس",
+            FontSize = 7.8,
+            Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139)),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(margin + 4, 0, margin + 4, 9)
+        });
+        return root;
+    }
+
+    /// <summary>چاپ گروهی چندملکی در یک سند رسمی چندصفحه‌ای (قابل ذخیره مستقیم به عنوان PDF چندصفحه‌ای با Microsoft Print to PDF)</summary>
+    public static bool PrintBatchFixedDocument(
+        CadRenderModel? cadModel,
+        IReadOnlyList<SurveyFeature> selectedFeatures,
+        PrintSettings baseSettings,
+        bool persianDigits,
+        int activeZone,
+        bool activeNorthern,
+        double fallbackLat,
+        double fallbackLon,
+        IReadOnlyList<CadDimensionItem>? dimensions = null,
+        IReadOnlyList<MapAnnotationPin>? pins = null)
+    {
+        if (selectedFeatures.Count == 0) return false;
+
+        var dlg = new PrintDialog();
+        if (dlg.ShowDialog() != true) return false;
+
+        var pageSize = GetPageSizeDips(baseSettings);
+        var fixedDoc = new FixedDocument();
+        fixedDoc.DocumentPaginator.PageSize = pageSize;
+
+        foreach (var feat in selectedFeatures)
+        {
+            var s = CloneSettingsForFeature(baseSettings, feat);
+            var visual = BuildOfficialSheetVisual(
+                cadModel, feat.Points, feat.Metrics, s, persianDigits,
+                activeZone, activeNorthern, fallbackLat, fallbackLon,
+                new[] { feat }, Array.Empty<FeatureOverlapInfo>(), dimensions, pins);
+
+            visual.Measure(pageSize);
+            visual.Arrange(new Rect(0, 0, pageSize.Width, pageSize.Height));
+            visual.UpdateLayout();
+
+            var fp = new FixedPage { Width = pageSize.Width, Height = pageSize.Height };
+            fp.Children.Add(visual);
+            var pc = new PageContent();
+            ((IAddChild)pc).AddChild(fp);
+            fixedDoc.Pages.Add(pc);
+
+            if (s.ShowAttachmentsPage && feat.Attachments.Count > 0)
+            {
+                var attVisual = BuildAttachmentsPageVisual(feat, s, persianDigits);
+                attVisual.Measure(pageSize);
+                attVisual.Arrange(new Rect(0, 0, pageSize.Width, pageSize.Height));
+                attVisual.UpdateLayout();
+                var fp2 = new FixedPage { Width = pageSize.Width, Height = pageSize.Height };
+                fp2.Children.Add(attVisual);
+                var pc2 = new PageContent();
+                ((IAddChild)pc2).AddChild(fp2);
+                fixedDoc.Pages.Add(pc2);
+            }
+        }
+
+        dlg.PrintDocument(fixedDoc.DocumentPaginator, $"{baseSettings.ProjectTitle} ({selectedFeatures.Count} برگ)");
+        return true;
+    }
+
+    /// <summary>خروجی گروهی ۳۰۰ DPI PNG برای تمام قطعات انتخاب‌شده در یک پوشه</summary>
+    public static int ExportBatchToPngFolder(
+        string folderPath,
+        CadRenderModel? cadModel,
+        IReadOnlyList<SurveyFeature> selectedFeatures,
+        PrintSettings baseSettings,
+        bool persianDigits,
+        int activeZone,
+        bool activeNorthern,
+        double fallbackLat,
+        double fallbackLon,
+        IReadOnlyList<CadDimensionItem>? dimensions = null,
+        IReadOnlyList<MapAnnotationPin>? pins = null)
+    {
+        Directory.CreateDirectory(folderPath);
+        int count = 0;
+        for (int i = 0; i < selectedFeatures.Count; i++)
+        {
+            var feat = selectedFeatures[i];
+            var s = CloneSettingsForFeature(baseSettings, feat);
+            string safeName = string.Join("_", feat.EffectiveOwnerName.Split(Path.GetInvalidFileNameChars())).Trim();
+            if (string.IsNullOrWhiteSpace(safeName)) safeName = $"Parcel_{i + 1}";
+            string filePath = Path.Combine(folderPath, $"{i + 1:000}_{safeName}.png");
+            ExportSheetToPng(filePath, cadModel, feat.Points, feat.Metrics, s, persianDigits,
+                activeZone, activeNorthern, fallbackLat, fallbackLon,
+                new[] { feat }, Array.Empty<FeatureOverlapInfo>(), dimensions, pins);
+            count++;
+        }
+        return count;
+    }
+
+    private static PrintSettings CloneSettingsForFeature(PrintSettings b, SurveyFeature f) => new()
+    {
+        PaperSize = b.PaperSize,
+        Orientation = b.Orientation,
+        MapMode = b.MapMode,
+        SatelliteProvider = b.SatelliteProvider,
+        ProjectTitle = b.ProjectTitle,
+        OwnerName = f.EffectiveOwnerName,
+        PhoneNumber = f.PhoneNumber,
+        ParcelNumber = f.ParcelNumber,
+        LandUse = f.LandUse,
+        LocationAddress = string.IsNullOrWhiteSpace(f.Address) ? b.LocationAddress : f.Address,
+        EngineerOrCompany = b.EngineerOrCompany,
+        EngineerLicenseNumber = b.EngineerLicenseNumber,
+        LogoPath = b.LogoPath,
+        CustomDateShamsi = b.CustomDateShamsi,
+        ScaleLabelOverride = b.ScaleLabelOverride,
+        Notes = string.IsNullOrWhiteSpace(f.Notes) ? b.Notes : f.Notes,
+        IncludeDwgUnderlay = b.IncludeDwgUnderlay,
+        GrayscaleDwgUnderlay = b.GrayscaleDwgUnderlay,
+        ShowEdgeDistances = b.ShowEdgeDistances,
+        ShowInteriorAngles = b.ShowInteriorAngles,
+        ShowCoordinatesTable = b.ShowCoordinatesTable,
+        ShowEdgesTable = b.ShowEdgesTable,
+        UseGroundArea = b.UseGroundArea,
+        PrintAllVisibleFeatures = false,
+        ShowFeatureOwnerNames = b.ShowFeatureOwnerNames,
+        ShowOffsetBuffers = b.ShowOffsetBuffers,
+        ShowDimensions = b.ShowDimensions,
+        ShowPins = b.ShowPins,
+        ShowQrCode = b.ShowQrCode,
+        ShowGeoJsonQrCode = b.ShowGeoJsonQrCode,
+        ShowAttachmentsPage = b.ShowAttachmentsPage,
+        PrintZoomOutFactor = b.PrintZoomOutFactor
+    };
+
 }

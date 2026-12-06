@@ -17,7 +17,15 @@ public enum SatelliteMapProvider
     GoogleHybrid,
     GoogleSatellite,
     EsriWorldImagery,
-    OpenStreetMap
+    EsriWayback,
+    BingAerial,
+    BingHybrid,
+    YandexSatellite,
+    OpenTopoMap,
+    OpenStreetMap,
+    MapboxSatellite,
+    NeshanMap,
+    CustomXyz
 }
 
 public enum WorkspaceViewMode
@@ -32,6 +40,18 @@ public enum PrintMapMode
     BothSideBySide,
     CadOnly,
     SatelliteOnly
+}
+
+/// <summary>تعریف لایه نقشه سفارشی (عکس هوایی پهپاد / سرور داخلی XYZ)</summary>
+public class CustomMapProviderItem
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "لایه سفارشی (پهپاد / XYZ)";
+    /// <summary>قالب آدرس شامل {z} و {x} و {y} (مثلاً https://tiles.example.com/{z}/{x}/{y}.png)</summary>
+    public string UrlTemplate { get; set; } = string.Empty;
+    public int MaxZoom { get; set; } = 20;
+    public string Attribution { get; set; } = "Custom Imagery";
+    public bool IsEnabled { get; set; } = true;
 }
 
 public class PrintSettings
@@ -67,6 +87,13 @@ public class PrintSettings
     public bool ShowOffsetBuffers { get; set; } = true;
     public bool ShowDimensions { get; set; } = true;
     public bool ShowPins { get; set; } = true;
+
+    // امکانات نسخه 1.6.0
+    public bool ShowQrCode { get; set; } = true;
+    public bool ShowGeoJsonQrCode { get; set; } = false;
+    public bool ShowAttachmentsPage { get; set; } = false;
+    /// <summary>ضریب وسعت دید / زوم اوت نقشه در چاپ (1.0 = استاندارد، 2.0 تا 6.0 = نمایش محدوده بیشتر اطراف ملک)</summary>
+    public double PrintZoomOutFactor { get; set; } = 1.0;
 }
 
 public class AppSettings
@@ -102,11 +129,21 @@ public class AppSettings
     public bool EnableAutoOverlapDetection { get; set; } = true;
     public bool DefaultExportAllVisible { get; set; } = false;
     public List<string> RecentProjects { get; set; } = new();
+
+    // مدیریت نقشه‌های ماهواره‌ای و لایه‌های سفارشی نسخه 1.6.0
+    public string EsriWaybackReleaseId { get; set; } = "64776"; // 2024 default release
+    public string MapboxApiKey { get; set; } = string.Empty;
+    public string NeshanApiKey { get; set; } = string.Empty;
+    public string ActiveCustomMapId { get; set; } = string.Empty;
+    public List<CustomMapProviderItem> CustomMapProviders { get; set; } = new();
+    public List<string> DisabledProviders { get; set; } = new();
+    public bool EnableDwgSwipeOverlay { get; set; } = false;
+    public double DwgOverlayOpacity { get; set; } = 0.72;
 }
 
 public class ProjectDocument
 {
-    public string FormatVersion { get; set; } = "1.5";
+    public string FormatVersion { get; set; } = "1.6";
     public string ProjectName { get; set; } = "پروژه بدون عنوان";
     public string? LinkedCadFilePath { get; set; }
     public int UtmZone { get; set; } = 41;
@@ -117,7 +154,7 @@ public class ProjectDocument
     public List<SurveyPoint> Points { get; set; } = new();
     public bool IsClosedPolygon { get; set; } = true;
 
-    // داده‌های کامل نسخه 1.4 و 1.5
+    // داده‌های کامل نسخه 1.4 تا 1.6
     public List<SurveyFeature> Features { get; set; } = new();
     public string? ActiveFeatureId { get; set; }
     public List<CadDimensionItem> Dimensions { get; set; } = new();

@@ -155,14 +155,15 @@ public partial class PrintPreviewWindow : Window
             _ => 0
         };
 
-        CmbPrintSatProvider.SelectedIndex = _settings.SatelliteProvider switch
+        CmbPrintSatProvider.Items.Clear();
+        int selSat = 0, sIdx = 0;
+        foreach (SatelliteMapProvider p in Enum.GetValues(typeof(SatelliteMapProvider)))
         {
-            SatelliteMapProvider.GoogleHybrid => 0,
-            SatelliteMapProvider.GoogleSatellite => 1,
-            SatelliteMapProvider.EsriWorldImagery => 2,
-            SatelliteMapProvider.OpenStreetMap => 3,
-            _ => 0
-        };
+            CmbPrintSatProvider.Items.Add(new ComboBoxItem { Content = SatelliteTileService.GetProviderDisplayName(p), Tag = p });
+            if (p == _settings.SatelliteProvider) selSat = sIdx;
+            sIdx++;
+        }
+        CmbPrintSatProvider.SelectedIndex = selSat;
 
         TxtProjectTitle.Text = _settings.ProjectTitle;
 
@@ -200,6 +201,11 @@ public partial class PrintPreviewWindow : Window
         ChkShowOffsets.IsChecked = _settings.ShowOffsetBuffers;
         ChkShowDimensions.IsChecked = _settings.ShowDimensions;
         ChkShowPins.IsChecked = _settings.ShowPins;
+        ChkShowQrCode.IsChecked = _settings.ShowQrCode;
+        ChkShowGeoJsonQrCode.IsChecked = _settings.ShowGeoJsonQrCode;
+        ChkShowAttachmentsPage.IsChecked = _settings.ShowAttachmentsPage;
+        SldPrintZoomOut.Value = Math.Clamp(_settings.PrintZoomOutFactor <= 0 ? 1.0 : _settings.PrintZoomOutFactor, 0.6, 6.0);
+        UpdatePrintZoomLabel();
         ChkShowDistances.IsChecked = _settings.ShowEdgeDistances;
         ChkShowCoordTable.IsChecked = _settings.ShowCoordinatesTable;
         ChkShowEdgeTable.IsChecked = _settings.ShowEdgesTable;
@@ -219,13 +225,8 @@ public partial class PrintPreviewWindow : Window
             _ => PrintMapMode.BothSideBySide
         };
 
-        _settings.SatelliteProvider = CmbPrintSatProvider.SelectedIndex switch
-        {
-            1 => SatelliteMapProvider.GoogleSatellite,
-            2 => SatelliteMapProvider.EsriWorldImagery,
-            3 => SatelliteMapProvider.OpenStreetMap,
-            _ => SatelliteMapProvider.GoogleHybrid
-        };
+        if (CmbPrintSatProvider.SelectedItem is ComboBoxItem satCbi && satCbi.Tag is SatelliteMapProvider sp)
+            _settings.SatelliteProvider = sp;
 
         _settings.ProjectTitle = TxtProjectTitle.Text.Trim();
         _settings.OwnerName = TxtOwnerName.Text.Trim();
@@ -245,6 +246,10 @@ public partial class PrintPreviewWindow : Window
         _settings.ShowOffsetBuffers = ChkShowOffsets.IsChecked == true;
         _settings.ShowDimensions = ChkShowDimensions.IsChecked == true;
         _settings.ShowPins = ChkShowPins.IsChecked == true;
+        _settings.ShowQrCode = ChkShowQrCode.IsChecked == true;
+        _settings.ShowGeoJsonQrCode = ChkShowGeoJsonQrCode.IsChecked == true;
+        _settings.ShowAttachmentsPage = ChkShowAttachmentsPage.IsChecked == true;
+        _settings.PrintZoomOutFactor = Math.Clamp(SldPrintZoomOut.Value, 0.6, 6.0);
         _settings.ShowEdgeDistances = ChkShowDistances.IsChecked == true;
         _settings.ShowCoordinatesTable = ChkShowCoordTable.IsChecked == true;
         _settings.ShowEdgesTable = ChkShowEdgeTable.IsChecked == true;
@@ -332,4 +337,31 @@ public partial class PrintPreviewWindow : Window
             MessageBox.Show($"خطا در ذخیره تصویر:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
+
+    private void UpdatePrintZoomLabel()
+    {
+        if (TxtPrintZoomOut == null) return;
+        double val = SldPrintZoomOut.Value;
+        int pct = (int)Math.Round(val * 100.0);
+        string hint = Math.Abs(val - 1.0) < 0.05 ? "(استاندارد)" : (val > 1.0 ? "(اطراف بیشتر)" : "(نمای نزدیک‌تر)");
+        TxtPrintZoomOut.Text = $"{pct}% {hint}";
+    }
+
+    private void SldPrintZoomOut_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing) return;
+        UpdatePrintZoomLabel();
+        SaveUiToSettings();
+        RefreshPreview();
+    }
+
+    private void BtnPrintZoomOut_Click(object sender, RoutedEventArgs e)
+        => SldPrintZoomOut.Value = Math.Min(6.0, SldPrintZoomOut.Value + 0.4);
+
+    private void BtnPrintZoomIn_Click(object sender, RoutedEventArgs e)
+        => SldPrintZoomOut.Value = Math.Max(0.6, SldPrintZoomOut.Value - 0.25);
+
+    private void BtnPrintZoomReset_Click(object sender, RoutedEventArgs e)
+        => SldPrintZoomOut.Value = 1.0;
+
 }

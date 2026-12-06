@@ -1,0 +1,88 @@
+<Window x:Class="NegarestanCAD.Views.ProjectDashboardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="داشبورد آماری و گزارش مدیریتی پروژه"
+        Width="780" Height="620"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResizeWithGrip"
+        FlowDirection="RightToLeft"
+        Background="#0F172A" Foreground="#F8FAFC">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#1E293B" CornerRadius="10" Padding="14,10" Margin="0,0,0,12" BorderBrush="#334155" BorderThickness="1">
+            <Grid>
+                <StackPanel>
+                    <TextBlock Text="📊 داشبورد آماری پروژه — تفکیک مساحت، کاربری و وضعیت پرونده‌ها" FontSize="14.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                    <TextBlock x:Name="TxtDashboardSubtitle" FontSize="11" Foreground="#94A3B8" Margin="0,3,0,0"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- کارت‌های شاخص کلیدی (KPI) -->
+        <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,12">
+            <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="0,0,6,0" BorderBrush="#0EA5E9" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="تعداد کل قطعات / مسیرها" FontSize="10.5" Foreground="#94A3B8"/>
+                    <TextBlock x:Name="TxtKpiCount" Text="0" FontSize="20" FontWeight="Bold" Foreground="#38BDF8" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="3,0,3,0" BorderBrush="#10B981" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="مجموع مساحت (مترمربع)" FontSize="10.5" Foreground="#94A3B8"/>
+                    <TextBlock x:Name="TxtKpiArea" Text="0" FontSize="17" FontWeight="Bold" Foreground="#34D399" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="TxtKpiHectares" Text="0 هکتار" FontSize="10" Foreground="#6EE7B7"/>
+                </StackPanel>
+            </Border>
+            <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="3,0,3,0" BorderBrush="#F59E0B" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="مساحت اصلاحی / تعریض" FontSize="10.5" Foreground="#94A3B8"/>
+                    <TextBlock x:Name="TxtKpiReform" Text="0 m²" FontSize="17" FontWeight="Bold" Foreground="#FBBF24" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+            <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="6,0,0,0" BorderBrush="#EF4444" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="تداخل‌های ثبت‌شده" FontSize="10.5" Foreground="#94A3B8"/>
+                    <TextBlock x:Name="TxtKpiOverlaps" Text="0 مورد" FontSize="17" FontWeight="Bold" Foreground="#F87171" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+
+        <!-- نمودارهای میله‌ای تفکیکی -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="تفکیک مساحت بر اساس کاربری (Land Use)" FontSize="12.5" FontWeight="Bold" Foreground="#E2E8F0" Margin="0,0,0,8"/>
+                        <StackPanel x:Name="PnlLandUseBars"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="تفکیک قطعات بر اساس وضعیت پرونده" FontSize="12.5" FontWeight="Bold" Foreground="#E2E8F0" Margin="0,0,0,8"/>
+                        <StackPanel x:Name="PnlStatusBars"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="#1E293B" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="تفکیک قطعات بر اساس محله / گروه" FontSize="12.5" FontWeight="Bold" Foreground="#E2E8F0" Margin="0,0,0,8"/>
+                        <StackPanel x:Name="PnlGroupBars"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
+            <Button x:Name="BtnExportDashboardExcel" Content="📊 خروجی اکسل مدیریتی (.xlsx)" Click="BtnExportDashboardExcel_Click" Padding="14,7" Background="#059669" Foreground="White" FontWeight="Bold" Margin="0,0,8,0"/>
+            <Button Content="بستن" IsCancel="True" Padding="14,7"/>
+        </StackPanel>
+    </Grid>
+</Window>

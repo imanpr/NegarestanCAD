@@ -1,0 +1,82 @@
+<Window x:Class="NegarestanCAD.Views.FeatureDetailsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="مشخصات کامل محدوده / مالک — نگارستان کَد"
+        Height="530" Width="500" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        FlowDirection="RightToLeft"
+        FontFamily="{StaticResource VazirmatnFont}"
+        Background="{StaticResource AppBgBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="ویرایش مشخصات محدوده و اطلاعات مالک" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,10"/>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="نام محدوده *" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                        <TextBox x:Name="TxtFeatureName"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="نام مالک (خالی = نام محدوده)" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                        <TextBox x:Name="TxtOwnerName"/>
+                    </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="شماره تماس" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                        <TextBox x:Name="TxtPhone" FlowDirection="LeftToRight"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="شماره پلاک ثبتی / قطعه" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                        <TextBox x:Name="TxtParcel"/>
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Text="کاربری زمین (مسکونی، تجاری، فضای سبز، معبر و...)" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                <ComboBox x:Name="CmbLandUse" IsEditable="True" Margin="0,0,0,8">
+                    <ComboBoxItem Content="مسکونی"/>
+                    <ComboBoxItem Content="تجاری"/>
+                    <ComboBoxItem Content="تجاری - مسکونی"/>
+                    <ComboBoxItem Content="اداری / خدماتی"/>
+                    <ComboBoxItem Content="فضای سبز / پارک"/>
+                    <ComboBoxItem Content="آموزشی / مذهبی"/>
+                    <ComboBoxItem Content="معبر / شبکه دسترسی"/>
+                    <ComboBoxItem Content="کشاورزی / باغ"/>
+                    <ComboBoxItem Content="صنعتی / کارگاهی"/>
+                </ComboBox>
+
+                <TextBlock Text="نشانی / موقعیت ملک" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                <TextBox x:Name="TxtAddress" Margin="0,0,0,8"/>
+
+                <TextBlock Text="توضیحات تکمیلی" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                <TextBox x:Name="TxtNotes" Height="74" AcceptsReturn="True" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                <TextBlock Text="رنگ نمایش محدوده روی نقشه" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,5"/>
+                <WrapPanel x:Name="ColorSwatchesPanel" Orientation="Horizontal"/>
+            </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
+            <Button Content="💾 ذخیره مشخصات" Style="{StaticResource SuccessButtonStyle}" Width="130" Height="34" Click="BtnSave_Click" Margin="0,0,8,0"/>
+            <Button Content="انصراف" Width="85" Height="34" Click="BtnCancel_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

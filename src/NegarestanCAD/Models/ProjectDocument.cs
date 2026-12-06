@@ -43,7 +43,9 @@ public class PrintSettings
 
     public string ProjectTitle { get; set; } = "نقشه تفکیکی و تعیین محدوده UTM";
     public string OwnerName { get; set; } = string.Empty;
+    public string PhoneNumber { get; set; } = string.Empty;
     public string ParcelNumber { get; set; } = string.Empty;
+    public string LandUse { get; set; } = string.Empty;
     public string LocationAddress { get; set; } = string.Empty;
     public string EngineerOrCompany { get; set; } = "شهرداری بریس";
     public string EngineerLicenseNumber { get; set; } = string.Empty;
@@ -60,10 +62,11 @@ public class PrintSettings
     public bool ShowEdgesTable { get; set; } = true;
     public bool UseGroundArea { get; set; } = true;
 
-    // تنظیمات چاپ چندمحدوده‌ای نسخه 1.4.0
     public bool PrintAllVisibleFeatures { get; set; } = false;
     public bool ShowFeatureOwnerNames { get; set; } = true;
     public bool ShowOffsetBuffers { get; set; } = true;
+    public bool ShowDimensions { get; set; } = true;
+    public bool ShowPins { get; set; } = true;
 }
 
 public class AppSettings
@@ -93,11 +96,17 @@ public class AppSettings
     public double DefaultMapLatitude { get; set; } = 25.135843248135032;
     public double DefaultMapLongitude { get; set; } = 61.18867633933179;
     public double DefaultMapZoom { get; set; } = 16.0;
+
+    // تنظیمات مدیریتی نسخه 1.5.0
+    public int AutoSaveIntervalMinutes { get; set; } = 5;
+    public bool EnableAutoOverlapDetection { get; set; } = true;
+    public bool DefaultExportAllVisible { get; set; } = false;
+    public List<string> RecentProjects { get; set; } = new();
 }
 
 public class ProjectDocument
 {
-    public string FormatVersion { get; set; } = "1.4";
+    public string FormatVersion { get; set; } = "1.5";
     public string ProjectName { get; set; } = "پروژه بدون عنوان";
     public string? LinkedCadFilePath { get; set; }
     public int UtmZone { get; set; } = 41;
@@ -108,9 +117,11 @@ public class ProjectDocument
     public List<SurveyPoint> Points { get; set; } = new();
     public bool IsClosedPolygon { get; set; } = true;
 
-    // لیست چندمحدوده‌ای نسخه 1.4.0
+    // داده‌های کامل نسخه 1.4 و 1.5
     public List<SurveyFeature> Features { get; set; } = new();
     public string? ActiveFeatureId { get; set; }
+    public List<CadDimensionItem> Dimensions { get; set; } = new();
+    public List<MapAnnotationPin> Pins { get; set; } = new();
 
     public PrintSettings PrintSettings { get; set; } = new();
     public AppSettings AppSettings { get; set; } = new();

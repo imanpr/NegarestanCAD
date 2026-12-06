@@ -857,7 +857,7 @@ public static class CadFileService
     }
 
     /// <summary>خروجی چندمحدوده‌ای (هر مالک/مسیر در لایه مجزا به‌همراه نام مالک، مساحت و حریم/عقب‌نشینی) به فرمت DXF</summary>
-    public static void ExportFeaturesToDxf(string filePath, IReadOnlyList<SurveyFeature> features, bool useGroundDistances)
+    public static void ExportFeaturesToDxf(string filePath, IReadOnlyList<SurveyFeature> features, bool useGroundDistances, IReadOnlyList<CadDimensionItem>? dimensions = null, IReadOnlyList<MapAnnotationPin>? pins = null)
     {
         var visible = features.Where(f => f.IsVisible && f.Points.Count > 0).ToList();
         if (visible.Count == 0) return;
@@ -947,6 +947,51 @@ public static class CadFileService
                     Value = summary,
                     InsertPoint = new XYZ(feat.Metrics.CentroidX, feat.Metrics.CentroidY, 0),
                     Height = textHeight * 0.9
+                });
+            }
+        }
+
+        // خروجی دایمنشن‌های مهندسی
+        if (dimensions != null && dimensions.Count > 0)
+        {
+            var dimLayer = new Layer("NEG_DIMENSIONS") { Color = new Color(3) };
+            doc.Layers.Add(dimLayer);
+            foreach (var d in dimensions)
+            {
+                double dx = d.X2 - d.X1, dy = d.Y2 - d.Y1;
+                double len = Math.Sqrt(dx * dx + dy * dy);
+                if (len < 1e-6) continue;
+                double nx = -dy / len, ny = dx / len;
+                double ox1 = d.X1 + nx * d.OffsetDistance, oy1 = d.Y1 + ny * d.OffsetDistance;
+                double ox2 = d.X2 + nx * d.OffsetDistance, oy2 = d.Y2 + ny * d.OffsetDistance;
+
+                doc.Entities.Add(new Line(new XYZ(d.X1, d.Y1, 0), new XYZ(ox1, oy1, 0)) { Layer = dimLayer });
+                doc.Entities.Add(new Line(new XYZ(d.X2, d.Y2, 0), new XYZ(ox2, oy2, 0)) { Layer = dimLayer });
+                doc.Entities.Add(new Line(new XYZ(ox1, oy1, 0), new XYZ(ox2, oy2, 0)) { Layer = dimLayer });
+                doc.Entities.Add(new TextEntity
+                {
+                    Layer = dimLayer,
+                    Value = $"{len:F2} m",
+                    InsertPoint = new XYZ((ox1 + ox2) * 0.5, (oy1 + oy2) * 0.5, 0),
+                    Height = textHeight * 0.8
+                });
+            }
+        }
+
+        // خروجی پین‌ها و یادداشت‌ها
+        if (pins != null && pins.Count > 0)
+        {
+            var pinLayer = new Layer("NEG_PINS") { Color = new Color(2) };
+            doc.Layers.Add(pinLayer);
+            foreach (var pin in pins)
+            {
+                doc.Entities.Add(new Circle { Layer = pinLayer, Center = new XYZ(pin.Easting, pin.Northing, 0), Radius = textHeight * 0.4 });
+                doc.Entities.Add(new TextEntity
+                {
+                    Layer = pinLayer,
+                    Value = string.IsNullOrWhiteSpace(pin.Note) ? pin.Title : $"{pin.Title}: {pin.Note}",
+                    InsertPoint = new XYZ(pin.Easting + textHeight * 0.5, pin.Northing + textHeight * 0.5, 0),
+                    Height = textHeight * 0.8
                 });
             }
         }

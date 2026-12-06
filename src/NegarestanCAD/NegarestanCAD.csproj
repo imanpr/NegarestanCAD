@@ -8,12 +8,12 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>NegarestanCAD</AssemblyName>
     <RootNamespace>NegarestanCAD</RootNamespace>
-    <Version>1.4.0</Version>
+    <Version>1.5.0</Version>
     <Authors>ایمان پرهیزکار — شهرداری بریس</Authors>
     <Company>شهرداری بریس</Company>
     <Copyright>© 1405 شهرداری بریس - ایمان پرهیزکار</Copyright>
     <Product>نگارستان کَد - سامانه حرفه‌ای نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM</Product>
-    <Description>اپلیکیشن ویندوزی فارسی برای نمایش نقشه‌های DWG/DXF و تصاویر ماهواره‌ای زمین، تبدیل UTM و مختصات جغرافیایی، محاسبه مساحت و پرینت رسمی دوگانه</Description>
+    <Description>اپلیکیشن ویندوزی فارسی برای نمایش نقشه‌های DWG/DXF و تصاویر ماهواره‌ای زمین، تبدیل UTM و مختصات جغرافیایی، دایمنشن و کاربری‌یاب، افراز خودکار و پرینت رسمی دوگانه</Description>
     <ApplicationIcon>NegarestanCAD.ico</ApplicationIcon>
   </PropertyGroup>
 
@@ -21,7 +21,6 @@
     <PackageReference Include="ACadSharp" Version="3.8.35" />
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
-    
   </ItemGroup>
 
   <ItemGroup>

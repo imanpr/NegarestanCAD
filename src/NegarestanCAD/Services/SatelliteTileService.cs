@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.IO;
 using System.Net.Http;
+using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using NegarestanCAD.Models;
 
@@ -8,15 +10,16 @@ namespace NegarestanCAD.Services;
 
 /// <summary>
 /// سرویس دریافت، کش حافظه و کش دیسک تایل‌های نقشه ماهواره‌ای (Google Hybrid/Satellite، Esri World Imagery، OpenStreetMap)
+/// همراه با تشخیص خودکار تایل‌های ناموجود Esri و پشتیبانی از زوم دیجیتال نرم روی تایل‌های موجود
 /// </summary>
 public static class SatelliteTileService
 {
-    private const double EarthRadius = 6378137.0;
     private const double InitialResolution = 156543.03392804097; // متر بر پیکسل در زوم 0 روی استوا
-    private const int MaxMemoryTiles = 450;
+    private const int MaxMemoryTiles = 500;
 
     private static readonly HttpClient Http = CreateHttpClient();
     private static readonly ConcurrentDictionary<string, BitmapImage> MemoryCache = new();
+    private static readonly ConcurrentDictionary<string, byte> MissingTiles = new();
     private static readonly ConcurrentDictionary<string, byte> InFlight = new();
     private static readonly SemaphoreSlim DownloadGate = new(8, 8);
 
@@ -33,7 +36,7 @@ public static class SatelliteTileService
     private static HttpClient CreateHttpClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("NegarestanCAD/1.4 (Windows WPF Surveying App)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("NegarestanCAD/1.5 (Windows WPF Surveying App)");
         return client;
     }
 
@@ -41,9 +44,9 @@ public static class SatelliteTileService
     {
         SatelliteMapProvider.GoogleHybrid => 20,
         SatelliteMapProvider.GoogleSatellite => 20,
-        SatelliteMapProvider.EsriWorldImagery => 19,
+        SatelliteMapProvider.EsriWorldImagery => 18, // جلوگیری از تایل خاکستری زوم 19 و فعال‌سازی زوم دیجیتال نرم
         SatelliteMapProvider.OpenStreetMap => 19,
-        _ => 19
+        _ => 18
     };
 
     public static string GetProviderDisplayName(SatelliteMapProvider provider) => provider switch
@@ -109,10 +112,10 @@ public static class SatelliteTileService
 
     public static double ZoomFromMetersPerPixel(double latDeg, double metersPerPixel)
     {
-        if (metersPerPixel <= 1e-6) return 20.0;
+        if (metersPerPixel <= 1e-6) return 22.0;
         double cosLat = Math.Cos(Math.Clamp(latDeg, -85.0, 85.0) * Math.PI / 180.0);
         double z = Math.Log2((InitialResolution * cosLat) / metersPerPixel);
-        return Math.Clamp(z, 2.0, 20.5);
+        return Math.Clamp(z, 2.0, 22.0);
     }
 
     #endregion
@@ -123,6 +126,35 @@ public static class SatelliteTileService
     private static string GetDiskPath(SatelliteMapProvider provider, int z, int x, int y)
         => Path.Combine(TileCacheRoot, provider.ToString(), z.ToString(), $"{x}_{y}.tile");
 
+    /// <summary>تشخیص تایل خاکستری «Map data not yet available» در سرور Esri برای جلوگیری از نمایش صفحه خاکستری</summary>
+    private static bool IsEsriNoDataTile(SatelliteMapProvider provider, int z, byte[] bytes, BitmapImage bmp)
+    {
+        if (provider != SatelliteMapProvider.EsriWorldImagery || z < 14) return false;
+        if (bytes.Length > 7500) return false;
+
+        try
+        {
+            var converted = new FormatConvertedBitmap(bmp, PixelFormats.Bgra32, null, 0);
+            int w = converted.PixelWidth, h = converted.PixelHeight;
+            if (w < 64 || h < 64) return false;
+
+            byte[] row = new byte[w * 4];
+            converted.CopyPixels(new Int32Rect(0, 8, w, 1), row, w * 4, 0);
+            for (int x = 8; x < w - 8; x += 24)
+            {
+                int idx = x * 4;
+                byte b = row[idx], g = row[idx + 1], r = row[idx + 2];
+                if (Math.Abs(r - 204) > 8 || Math.Abs(g - 204) > 8 || Math.Abs(b - 204) > 8)
+                    return false;
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>تلاش برای دریافت فوری تایل از حافظه یا دیسک؛ در صورت نبود، دانلود ناهمزمان شروع می‌شود</summary>
     public static BitmapImage? TryGetTile(SatelliteMapProvider provider, int z, int x, int y, Action? onDownloaded = null)
     {
@@ -131,22 +163,28 @@ public static class SatelliteTileService
         x = ((x % maxTile) + maxTile) % maxTile;
 
         string key = GetCacheKey(provider, z, x, y);
+        if (MissingTiles.ContainsKey(key)) return null;
         if (MemoryCache.TryGetValue(key, out var cached))
             return cached;
 
-        // تلاش برای خواندن از کش دیسک
         string diskPath = GetDiskPath(provider, z, x, y);
         if (File.Exists(diskPath))
         {
-            var fromDisk = LoadBitmapFromBytes(SafeReadAllBytes(diskPath));
-            if (fromDisk != null)
+            var diskBytes = SafeReadAllBytes(diskPath);
+            var fromDisk = LoadBitmapFromBytes(diskBytes);
+            if (fromDisk != null && diskBytes != null)
             {
+                if (IsEsriNoDataTile(provider, z, diskBytes, fromDisk))
+                {
+                    MissingTiles[key] = 1;
+                    try { File.Delete(diskPath); } catch { }
+                    return null;
+                }
                 AddToMemoryCache(key, fromDisk);
                 return fromDisk;
             }
         }
 
-        // شروع دانلود غیرمسدودکننده در پس‌زمینه
         if (InFlight.TryAdd(key, 1))
         {
             _ = Task.Run(async () =>
@@ -157,17 +195,19 @@ public static class SatelliteTileService
                     string url = BuildTileUrl(provider, z, x, y);
                     byte[] bytes = await Http.GetByteArrayAsync(url).ConfigureAwait(false);
                     var bmp = LoadBitmapFromBytes(bytes);
-                    if (bmp != null)
+                    if (bmp != null && !IsEsriNoDataTile(provider, z, bytes, bmp))
                     {
                         AddToMemoryCache(key, bmp);
                         SaveToDiskQuietly(diskPath, bytes);
                         onDownloaded?.Invoke();
                     }
+                    else
+                    {
+                        MissingTiles[key] = 1;
+                        onDownloaded?.Invoke();
+                    }
                 }
-                catch
-                {
-                    // در حالت آفلاین یا خطای شبکه، بدون کرش رد می‌شود
-                }
+                catch { }
                 finally
                 {
                     DownloadGate.Release();
@@ -187,14 +227,16 @@ public static class SatelliteTileService
         x = ((x % maxTile) + maxTile) % maxTile;
 
         string key = GetCacheKey(provider, z, x, y);
+        if (MissingTiles.ContainsKey(key)) return null;
         if (MemoryCache.TryGetValue(key, out var cached))
             return cached;
 
         string diskPath = GetDiskPath(provider, z, x, y);
         if (File.Exists(diskPath))
         {
-            var fromDisk = LoadBitmapFromBytes(SafeReadAllBytes(diskPath));
-            if (fromDisk != null)
+            var diskBytes = SafeReadAllBytes(diskPath);
+            var fromDisk = LoadBitmapFromBytes(diskBytes);
+            if (fromDisk != null && diskBytes != null && !IsEsriNoDataTile(provider, z, diskBytes, fromDisk))
             {
                 AddToMemoryCache(key, fromDisk);
                 return fromDisk;
@@ -207,12 +249,13 @@ public static class SatelliteTileService
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             byte[] bytes = Http.GetByteArrayAsync(url, cts.Token).GetAwaiter().GetResult();
             var bmp = LoadBitmapFromBytes(bytes);
-            if (bmp != null)
+            if (bmp != null && !IsEsriNoDataTile(provider, z, bytes, bmp))
             {
                 AddToMemoryCache(key, bmp);
                 SaveToDiskQuietly(diskPath, bytes);
                 return bmp;
             }
+            MissingTiles[key] = 1;
         }
         catch { }
 
@@ -233,6 +276,7 @@ public static class SatelliteTileService
     public static void ClearCache()
     {
         MemoryCache.Clear();
+        MissingTiles.Clear();
         try
         {
             if (Directory.Exists(TileCacheRoot))

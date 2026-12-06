@@ -59,6 +59,24 @@ public partial class SettingsWindow : Window
         TxtDefaultLon.Text = _settings.DefaultMapLongitude.ToString("F7", CultureInfo.InvariantCulture);
         TxtDefaultZoom.Text = _settings.DefaultMapZoom.ToString("F1", CultureInfo.InvariantCulture);
 
+        CmbAutoSaveInterval.SelectedIndex = _settings.AutoSaveIntervalMinutes switch
+        {
+            <= 0 => 0,
+            <= 2 => 1,
+            <= 5 => 2,
+            _ => 3
+        };
+
+        CmbCoordDecimals.SelectedIndex = _settings.CoordinateDecimals switch
+        {
+            2 => 0,
+            4 => 2,
+            _ => 1
+        };
+
+        ChkAutoOverlap.IsChecked = _settings.EnableAutoOverlapDetection;
+        ChkDefaultExportAll.IsChecked = _settings.DefaultExportAllVisible;
+
         RefreshCacheSizeText();
     }
 
@@ -162,6 +180,24 @@ public partial class SettingsWindow : Window
             _settings.DefaultMapLongitude = lon;
         if (double.TryParse(PersianTextHelper.ToEnglishDigits(TxtDefaultZoom.Text.Trim()), NumberStyles.Float, CultureInfo.InvariantCulture, out double zm))
             _settings.DefaultMapZoom = Math.Clamp(zm, 3.0, 20.0);
+
+        _settings.AutoSaveIntervalMinutes = CmbAutoSaveInterval.SelectedIndex switch
+        {
+            0 => 0,
+            1 => 2,
+            2 => 5,
+            _ => 10
+        };
+
+        _settings.CoordinateDecimals = CmbCoordDecimals.SelectedIndex switch
+        {
+            0 => 2,
+            2 => 4,
+            _ => 3
+        };
+
+        _settings.EnableAutoOverlapDetection = ChkAutoOverlap.IsChecked == true;
+        _settings.DefaultExportAllVisible = ChkDefaultExportAll.IsChecked == true;
 
         StartupCadPathChanged = !string.Equals(_initialCadPath, _settings.DefaultStartupCadPath, StringComparison.OrdinalIgnoreCase);
 

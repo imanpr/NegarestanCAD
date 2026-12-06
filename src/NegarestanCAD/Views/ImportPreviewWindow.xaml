@@ -1,0 +1,82 @@
+<Window x:Class="NegarestanCAD.Views.ImportPreviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="پیش‌نمایش ایمپورت مختصات و محدوده‌ها — نگارستان کَد"
+        Height="560" Width="820"
+        WindowStartupLocation="CenterOwner"
+        FlowDirection="RightToLeft"
+        FontFamily="{StaticResource VazirmatnFont}"
+        Background="{StaticResource AppBgBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="پیش‌نمایش داده‌های شناسایی‌شده قبل از ایمپورت" FontSize="15" FontWeight="Bold" Foreground="#38BDF8"/>
+            <TextBlock x:Name="TxtSummary" Text="" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,4,0,0"/>
+        </StackPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.1*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="1.3*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- لیست محدوده‌های فایل ورودی -->
+            <Border Grid.Column="0" Background="{StaticResource CardBgBrush}" CornerRadius="8" Padding="8" BorderBrush="#334155" BorderThickness="1">
+                <DockPanel>
+                    <TextBlock Text="محدوده‌های یافت‌شده (تیک انتخاب برای ایمپورت)" DockPanel.Dock="Top" FontWeight="Bold" FontSize="12" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                    <ListBox x:Name="LstImportFeatures" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155"
+                             SelectionChanged="LstImportFeatures_SelectionChanged">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="2">
+                                    <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="11.5"/>
+                                        <TextBlock Text="{Binding DisplayMeta}" FontSize="10" Foreground="#94A3B8"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- جدول نقاط محدوده انتخاب‌شده -->
+            <Border Grid.Column="2" Background="{StaticResource CardBgBrush}" CornerRadius="8" Padding="8" BorderBrush="#334155" BorderThickness="1">
+                <DockPanel>
+                    <TextBlock Text="پیش‌نمایش نقاط مختصات" DockPanel.Dock="Top" FontWeight="Bold" FontSize="12" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                    <ListView x:Name="LstPreviewPoints" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="گوشه" Width="50" DisplayMemberBinding="{Binding Label}"/>
+                                <GridViewColumn Header="X (Easting)" Width="110" DisplayMemberBinding="{Binding Easting, StringFormat={}{0:F3}}"/>
+                                <GridViewColumn Header="Y (Northing)" Width="115" DisplayMemberBinding="{Binding Northing, StringFormat={}{0:F3}}"/>
+                                <GridViewColumn Header="Lat" Width="90" DisplayMemberBinding="{Binding Latitude, StringFormat={}{0:F5}}"/>
+                                <GridViewColumn Header="Lon" Width="90" DisplayMemberBinding="{Binding Longitude, StringFormat={}{0:F5}}"/>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- نحوه اعمال ایمپورت -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,12,0,0">
+            <RadioButton x:Name="RbAddAsNew" Content="افزودن به عنوان محدوده(های) جدید در پروژه (پیشنهادی)" IsChecked="True" Foreground="#F8FAFC" Margin="0,0,18,0"/>
+            <RadioButton x:Name="RbReplaceActive" Content="جایگزینی در محدوده فعال فعلی (فقط اولین محدوده انتخابی)" Foreground="#F8FAFC"/>
+        </StackPanel>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
+            <Button Content="✅ تأیید و ایمپورت" Style="{StaticResource SuccessButtonStyle}" Width="140" Height="34" Click="BtnConfirm_Click" Margin="0,0,8,0"/>
+            <Button Content="انصراف" Width="90" Height="34" Click="BtnCancel_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

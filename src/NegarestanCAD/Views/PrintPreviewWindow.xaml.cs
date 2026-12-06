@@ -12,6 +12,8 @@ public partial class PrintPreviewWindow : Window
     private readonly CadRenderModel? _cadModel;
     private readonly IReadOnlyList<SurveyFeature> _allFeatures;
     private readonly IReadOnlyList<FeatureOverlapInfo> _overlaps;
+    private readonly IReadOnlyList<CadDimensionItem> _dimensions;
+    private readonly IReadOnlyList<MapAnnotationPin> _pins;
     private readonly string? _initialActiveFeatureId;
     private readonly PrintSettings _settings;
     private readonly bool _persianDigits;
@@ -31,7 +33,9 @@ public partial class PrintPreviewWindow : Window
         int activeZone = 41,
         bool activeNorthern = true,
         double fallbackLat = 25.135843248135032,
-        double fallbackLon = 61.18867633933179)
+        double fallbackLon = 61.18867633933179,
+        IReadOnlyList<CadDimensionItem>? dimensions = null,
+        IReadOnlyList<MapAnnotationPin>? pins = null)
     {
         InitializeComponent();
 
@@ -39,6 +43,8 @@ public partial class PrintPreviewWindow : Window
         _allFeatures = allFeatures;
         _initialActiveFeatureId = activeFeatureId;
         _overlaps = overlaps;
+        _dimensions = dimensions ?? Array.Empty<CadDimensionItem>();
+        _pins = pins ?? Array.Empty<MapAnnotationPin>();
         _settings = settings;
         _persianDigits = persianDigits;
         _activeZone = activeZone;
@@ -84,6 +90,17 @@ public partial class PrintPreviewWindow : Window
             CmbPrintFeatureScope.SelectedIndex = Math.Clamp(selectIdx, 0, CmbPrintFeatureScope.Items.Count - 1);
     }
 
+    private void ApplyFeatureMetadataToCartouche(SurveyFeature? feat)
+    {
+        if (feat == null) return;
+        TxtOwnerName.Text = feat.EffectiveOwnerName;
+        TxtPhoneNumber.Text = feat.PhoneNumber;
+        TxtParcelNumber.Text = feat.ParcelNumber;
+        TxtLandUse.Text = feat.LandUse;
+        TxtLocation.Text = feat.Address;
+        TxtNotes.Text = feat.Notes;
+    }
+
     private (IReadOnlyList<SurveyFeature> targetFeatures, IReadOnlyList<SurveyPoint> primaryPoints, PolygonMetrics primaryMetrics) ResolvePrintSelection()
     {
         string? tag = (CmbPrintFeatureScope.SelectedItem as ComboBoxItem)?.Tag as string;
@@ -116,7 +133,7 @@ public partial class PrintPreviewWindow : Window
             if (chosen != null)
             {
                 _isInitializing = true;
-                TxtOwnerName.Text = chosen.Name;
+                ApplyFeatureMetadataToCartouche(chosen);
                 _isInitializing = false;
             }
         }
@@ -149,31 +166,45 @@ public partial class PrintPreviewWindow : Window
 
         TxtProjectTitle.Text = _settings.ProjectTitle;
 
-        // اگر نام مالک خالی است، از نام محدوده فعال پر شود
+        // پر کردن خودکار مشخصات مالک، تماس، پلاک، کاربری، نشانی و توضیحات از محدوده انتخابی
         string? tag = (CmbPrintFeatureScope.SelectedItem as ComboBoxItem)?.Tag as string;
-        var activeFeat = _allFeatures.FirstOrDefault(f => f.Id == tag) ?? _allFeatures.FirstOrDefault();
-        TxtOwnerName.Text = string.IsNullOrWhiteSpace(_settings.OwnerName) && activeFeat != null
-            ? activeFeat.Name
-            : _settings.OwnerName;
+        var activeFeat = tag != "__ALL__"
+            ? (_allFeatures.FirstOrDefault(f => f.Id == tag) ?? _allFeatures.FirstOrDefault())
+            : null;
 
-        TxtParcelNumber.Text = _settings.ParcelNumber;
-        TxtLocation.Text = _settings.LocationAddress;
+        if (activeFeat != null)
+        {
+            ApplyFeatureMetadataToCartouche(activeFeat);
+        }
+        else
+        {
+            TxtOwnerName.Text = _settings.OwnerName;
+            TxtPhoneNumber.Text = _settings.PhoneNumber;
+            TxtParcelNumber.Text = _settings.ParcelNumber;
+            TxtLandUse.Text = _settings.LandUse;
+            TxtLocation.Text = _settings.LocationAddress;
+            TxtNotes.Text = _settings.Notes;
+        }
+
         TxtEngineer.Text = _settings.EngineerOrCompany;
         TxtLicense.Text = _settings.EngineerLicenseNumber;
         TxtShamsiDate.Text = string.IsNullOrWhiteSpace(_settings.CustomDateShamsi)
             ? PersianTextHelper.GetTodayShamsi(_persianDigits)
             : _settings.CustomDateShamsi;
         TxtScaleOverride.Text = _settings.ScaleLabelOverride;
-        TxtNotes.Text = _settings.Notes;
         TxtLogoFile.Text = string.IsNullOrWhiteSpace(_settings.LogoPath) ? "بدون لوگو" : Path.GetFileName(_settings.LogoPath);
 
         ChkIncludeDwg.IsChecked = _settings.IncludeDwgUnderlay;
         ChkGrayscaleDwg.IsChecked = _settings.GrayscaleDwgUnderlay;
         ChkShowOwnerNames.IsChecked = _settings.ShowFeatureOwnerNames;
         ChkShowOffsets.IsChecked = _settings.ShowOffsetBuffers;
+        ChkShowDimensions.IsChecked = _settings.ShowDimensions;
+        ChkShowPins.IsChecked = _settings.ShowPins;
         ChkShowDistances.IsChecked = _settings.ShowEdgeDistances;
         ChkShowCoordTable.IsChecked = _settings.ShowCoordinatesTable;
         ChkShowEdgeTable.IsChecked = _settings.ShowEdgesTable;
+
+        SaveUiToSettings();
     }
 
     private void SaveUiToSettings()
@@ -198,7 +229,9 @@ public partial class PrintPreviewWindow : Window
 
         _settings.ProjectTitle = TxtProjectTitle.Text.Trim();
         _settings.OwnerName = TxtOwnerName.Text.Trim();
+        _settings.PhoneNumber = TxtPhoneNumber.Text.Trim();
         _settings.ParcelNumber = TxtParcelNumber.Text.Trim();
+        _settings.LandUse = TxtLandUse.Text.Trim();
         _settings.LocationAddress = TxtLocation.Text.Trim();
         _settings.EngineerOrCompany = TxtEngineer.Text.Trim();
         _settings.EngineerLicenseNumber = TxtLicense.Text.Trim();
@@ -210,6 +243,8 @@ public partial class PrintPreviewWindow : Window
         _settings.GrayscaleDwgUnderlay = ChkGrayscaleDwg.IsChecked == true;
         _settings.ShowFeatureOwnerNames = ChkShowOwnerNames.IsChecked == true;
         _settings.ShowOffsetBuffers = ChkShowOffsets.IsChecked == true;
+        _settings.ShowDimensions = ChkShowDimensions.IsChecked == true;
+        _settings.ShowPins = ChkShowPins.IsChecked == true;
         _settings.ShowEdgeDistances = ChkShowDistances.IsChecked == true;
         _settings.ShowCoordinatesTable = ChkShowCoordTable.IsChecked == true;
         _settings.ShowEdgesTable = ChkShowEdgeTable.IsChecked == true;
@@ -228,7 +263,7 @@ public partial class PrintPreviewWindow : Window
         PreviewHost.Child = OfficialPrintService.BuildOfficialSheetVisual(
             _cadModel, primaryPoints, primaryMetrics, _settings, _persianDigits,
             _activeZone, _activeNorthern, _fallbackLat, _fallbackLon,
-            targetFeatures, _overlaps);
+            targetFeatures, _overlaps, _dimensions, _pins);
     }
 
     private void BtnBrowseLogo_Click(object sender, RoutedEventArgs e)
@@ -262,7 +297,7 @@ public partial class PrintPreviewWindow : Window
             bool printed = OfficialPrintService.PrintSheet(
                 _cadModel, primaryPoints, primaryMetrics, _settings, _persianDigits,
                 _activeZone, _activeNorthern, _fallbackLat, _fallbackLon,
-                targetFeatures, _overlaps);
+                targetFeatures, _overlaps, _dimensions, _pins);
             if (printed)
                 MessageBox.Show("سند رسمی با موفقیت به چاپگر ارسال شد.", "چاپ موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -289,7 +324,7 @@ public partial class PrintPreviewWindow : Window
             OfficialPrintService.ExportSheetToPng(
                 dlg.FileName, _cadModel, primaryPoints, primaryMetrics, _settings, _persianDigits,
                 _activeZone, _activeNorthern, _fallbackLat, _fallbackLon,
-                targetFeatures, _overlaps);
+                targetFeatures, _overlaps, _dimensions, _pins);
             MessageBox.Show("تصویر باکیفیت 300 DPI با موفقیت ذخیره شد.", "ذخیره موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)

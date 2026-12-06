@@ -11,31 +11,96 @@ using NegarestanCAD.Models;
 namespace NegarestanCAD.Services;
 
 /// <summary>
-/// سرویس ذخیره و بازیابی فایل پروژه اختصاصی (.cadproj) و خروجی/ورودی CSV/TXT، Excel (.xlsx)، DXF و KML/KMZ
+/// سرویس ذخیره اتمی و ضدقطعی‌برق فایل پروژه (.cadproj با .tmp و .bak)، نسخه پشتیبان خودکار،
+/// و خروجی/ورودی تکی و چندمحدوده‌ای Excel (.xlsx)، CSV/TXT و KML/KMZ با پشتیبانی از مشخصات کامل مالکین
 /// </summary>
 public static class ProjectIoService
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions PrettyJsonOptions = new()
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true
     };
 
-    #region فایل پروژه اختصاصی (.cadproj)
+    private static readonly JsonSerializerOptions CompactJsonOptions = new()
+    {
+        WriteIndented = false,
+        PropertyNameCaseInsensitive = true
+    };
 
+    #region فایل پروژه اختصاصی (.cadproj) با ذخیره اتمی و بازیابی خودکار از .bak
+
+    /// <summary>ذخیره اتمی ضد خرابی در قطعی برق: نوشتن در .tmp ← ساخت .bak ← جایگزینی ایمن</summary>
     public static void SaveProject(string filePath, ProjectDocument project)
     {
-        project.FormatVersion = "1.4";
+        project.FormatVersion = "1.5";
         project.SavedAtUtc = DateTime.UtcNow;
-        string json = JsonSerializer.Serialize(project, JsonOptions);
-        File.WriteAllText(filePath, json, Encoding.UTF8);
+
+        // در پروژه‌های بالای ۱۰۰ محدوده برای سرعت و حجم کمتر از JSON فشرده استفاده می‌شود
+        var opts = (project.Features?.Count ?? 0) >= 100 ? CompactJsonOptions : PrettyJsonOptions;
+        string json = JsonSerializer.Serialize(project, opts);
+
+        string dir = Path.GetDirectoryName(filePath) ?? AppContext.BaseDirectory;
+        Directory.CreateDirectory(dir);
+
+        string tempPath = filePath + ".tmp";
+        string bakPath = filePath + ".bak";
+
+        using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, FileOptions.WriteThrough))
+        using (var writer = new StreamWriter(fs, Encoding.UTF8))
+        {
+            writer.Write(json);
+            writer.Flush();
+            fs.Flush(flushToDisk: true);
+        }
+
+        if (File.Exists(filePath))
+        {
+            try { File.Copy(filePath, bakPath, overwrite: true); } catch { }
+            File.Replace(tempPath, filePath, bakPath, ignoreMetadataErrors: true);
+        }
+        else
+        {
+            File.Move(tempPath, filePath, overwrite: true);
+        }
+    }
+
+    public static void SaveAutoBackup(ProjectDocument project)
+    {
+        try
+        {
+            string backupDir = Path.Combine(SettingsService.AppDataDirectory, "AutoBackup");
+            Directory.CreateDirectory(backupDir);
+            string backupPath = Path.Combine(backupDir, "LastAutoBackup.cadproj");
+            SaveProject(backupPath, project);
+        }
+        catch { }
     }
 
     public static ProjectDocument LoadProject(string filePath)
     {
+        try
+        {
+            return LoadProjectInternal(filePath);
+        }
+        catch
+        {
+            // بازیابی خودکار از فایل پشتیبان .bak در صورت آسیب دیدن فایل اصلی بر اثر قطعی برق
+            string bakPath = filePath + ".bak";
+            if (File.Exists(bakPath))
+                return LoadProjectInternal(bakPath);
+            throw;
+        }
+    }
+
+    private static ProjectDocument LoadProjectInternal(string filePath)
+    {
         string json = File.ReadAllText(filePath, Encoding.UTF8);
-        var doc = JsonSerializer.Deserialize<ProjectDocument>(json, JsonOptions)
+        var doc = JsonSerializer.Deserialize<ProjectDocument>(json, PrettyJsonOptions)
                   ?? throw new InvalidDataException("ساختار فایل پروژه نامعتبر است.");
+
+        doc.Dimensions ??= new List<CadDimensionItem>();
+        doc.Pins ??= new List<MapAnnotationPin>();
 
         if (doc.Features != null && doc.Features.Count > 0)
         {
@@ -47,11 +112,11 @@ public static class ProjectIoService
                 if (string.IsNullOrWhiteSpace(f.ColorHex)) f.ColorHex = SurveyFeature.PickPaletteColor(i);
                 f.Points ??= new ObservableCollection<SurveyPoint>();
                 GeometryCalculator.ReindexAndRelabel(f.Points);
+                f.UpdateBounds();
             }
         }
         else
         {
-            // سازگاری کامل با پروژه‌های نسخه 1.0 تا 1.3
             doc.Points ??= new List<SurveyPoint>();
             GeometryCalculator.ReindexAndRelabel(doc.Points);
             string owner = !string.IsNullOrWhiteSpace(doc.PrintSettings?.OwnerName)
@@ -60,11 +125,16 @@ public static class ProjectIoService
             var legacyFeature = new SurveyFeature
             {
                 Name = owner,
+                OwnerName = owner,
+                ParcelNumber = doc.PrintSettings?.ParcelNumber ?? string.Empty,
+                Address = doc.PrintSettings?.LocationAddress ?? string.Empty,
+                Notes = doc.PrintSettings?.Notes ?? string.Empty,
                 ColorHex = SurveyFeature.PickPaletteColor(0),
                 IsVisible = true,
                 IsClosedPolygon = doc.IsClosedPolygon,
                 Points = new ObservableCollection<SurveyPoint>(doc.Points)
             };
+            legacyFeature.UpdateBounds();
             doc.Features = new List<SurveyFeature> { legacyFeature };
             doc.ActiveFeatureId = legacyFeature.Id;
         }
@@ -74,232 +144,453 @@ public static class ProjectIoService
 
     #endregion
 
-    #region CSV / TXT
+    #region CSV / TXT (تکی و چندمحدوده‌ای با مشخصات کامل)
 
-    public static void ExportCsv(string filePath, IReadOnlyList<SurveyPoint> points)
+    public static void ExportCsvFeatures(string filePath, IReadOnlyList<SurveyFeature> features)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Label,Easting_X,Northing_Y,Zone,Hemisphere,Latitude,Longitude,Description");
+        sb.AppendLine("FeatureName,OwnerName,Phone,ParcelNumber,LandUse,Address,IsClosed,Label,Easting_X,Northing_Y,Zone,Hemisphere,Latitude,Longitude,Description");
 
-        foreach (var p in points)
+        foreach (var feat in features)
         {
-            string desc = (p.Description ?? string.Empty).Replace("\"", "\"\"");
-            sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "{0},{1:F4},{2:F4},{3},{4},{5:F8},{6:F8},\"{7}\"",
-                p.Label, p.Easting, p.Northing, p.UtmZone, p.IsNorthernHemisphere ? "N" : "S",
-                p.Latitude, p.Longitude, desc));
+            foreach (var p in feat.Points)
+            {
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "\"{0}\",\"{1}\",\"{2}\",\"{3}\",\"{4}\",\"{5}\",{6},{7},{8:F4},{9:F4},{10},{11},{12:F8},{13:F8},\"{14}\"",
+                    EscCsv(feat.Name), EscCsv(feat.EffectiveOwnerName), EscCsv(feat.PhoneNumber),
+                    EscCsv(feat.ParcelNumber), EscCsv(feat.LandUse), EscCsv(feat.Address),
+                    feat.IsClosedPolygon ? "1" : "0",
+                    p.Label, p.Easting, p.Northing, p.UtmZone, p.IsNorthernHemisphere ? "N" : "S",
+                    p.Latitude, p.Longitude, EscCsv(p.Description)));
+            }
         }
 
         File.WriteAllText(filePath, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
     }
 
-    public static List<SurveyPoint> ImportCsvOrTxt(string filePath, int defaultZone, bool defaultNorthern)
-    {
-        var lines = File.ReadAllLines(filePath, Encoding.UTF8);
-        var points = new List<SurveyPoint>();
-
-        foreach (string rawLine in lines)
-        {
-            string line = PersianTextHelper.ToEnglishDigits(rawLine.Trim());
-            if (string.IsNullOrWhiteSpace(line) || line.StartsWith("#")) continue;
-
-            var parts = line.Split(new[] { ',', ';', '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length < 2) continue;
-
-            if (parts[0].Contains("Label", StringComparison.OrdinalIgnoreCase) ||
-                parts[0].Contains("Easting", StringComparison.OrdinalIgnoreCase) ||
-                parts[0].Contains("نقطه", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            int idx = 0;
-            string? customLabel = null;
-            if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out _))
-            {
-                customLabel = parts[0].Trim('"');
-                idx = 1;
-            }
-
-            if (parts.Length < idx + 2) continue;
-            if (!double.TryParse(parts[idx], NumberStyles.Float, CultureInfo.InvariantCulture, out double v1)) continue;
-            if (!double.TryParse(parts[idx + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out double v2)) continue;
-
-            int zone = defaultZone;
-            bool isNorth = defaultNorthern;
-
-            if (parts.Length > idx + 2 && int.TryParse(parts[idx + 2], out int parsedZone) && parsedZone is >= 1 and <= 60)
-                zone = parsedZone;
-            if (parts.Length > idx + 3 && parts[idx + 3].Equals("S", StringComparison.OrdinalIgnoreCase))
-                isNorth = false;
-
-            var pt = CreatePointFromAutoDetect(v1, v2, zone, isNorth, customLabel);
-            points.Add(pt);
-        }
-
-        GeometryCalculator.ReindexAndRelabel(points);
-        return points;
-    }
+    private static string EscCsv(string? s) => (s ?? string.Empty).Replace("\"", "\"\"").Replace("\r", " ").Replace("\n", " ");
 
     #endregion
 
-    #region Excel (.xlsx) با ClosedXML
+    #region Excel (.xlsx) با ClosedXML (تکی و چندمحدوده‌ای با مشخصات کامل)
 
-    public static void ExportExcel(string filePath, IReadOnlyList<SurveyPoint> points, PolygonMetrics metrics, PrintSettings printInfo)
+    public static void ExportExcelFeatures(
+        string filePath,
+        IReadOnlyList<SurveyFeature> features,
+        PrintSettings printInfo,
+        bool useGroundMeasurements)
     {
         using var wb = new XLWorkbook();
 
+        // شیت ۱: خلاصه محدوده‌ها و مشخصات مالکین
+        var wsOverview = wb.Worksheets.Add("خلاصه محدوده‌ها");
+        wsOverview.RightToLeft = true;
+
+        string[] ovHeaders = { "ردیف", "نام محدوده", "نام مالک", "شماره تماس", "پلاک ثبتی", "کاربری", "نشانی", "نوع", "تعداد نقاط", "مساحت (m²)", "محیط/طول (m)", "توضیحات" };
+        for (int c = 0; c < ovHeaders.Length; c++) wsOverview.Cell(1, c + 1).Value = ovHeaders[c];
+        StyleHeader(wsOverview.Range(1, 1, 1, ovHeaders.Length));
+
+        for (int i = 0; i < features.Count; i++)
+        {
+            var f = features[i];
+            int r = i + 2;
+            double area = useGroundMeasurements ? f.Metrics.GroundAreaSqMeters : f.Metrics.PlanarAreaSqMeters;
+            double perim = useGroundMeasurements ? f.Metrics.GroundPerimeterMeters : f.Metrics.PlanarPerimeterMeters;
+            wsOverview.Cell(r, 1).Value = i + 1;
+            wsOverview.Cell(r, 2).Value = f.Name;
+            wsOverview.Cell(r, 3).Value = f.EffectiveOwnerName;
+            wsOverview.Cell(r, 4).Value = f.PhoneNumber;
+            wsOverview.Cell(r, 5).Value = f.ParcelNumber;
+            wsOverview.Cell(r, 6).Value = f.LandUse;
+            wsOverview.Cell(r, 7).Value = f.Address;
+            wsOverview.Cell(r, 8).Value = f.TypeBadge;
+            wsOverview.Cell(r, 9).Value = f.Points.Count;
+            wsOverview.Cell(r, 10).Value = f.Metrics.IsPolygonClosed ? Math.Round(area, 2) : 0;
+            wsOverview.Cell(r, 11).Value = Math.Round(perim, 2);
+            wsOverview.Cell(r, 12).Value = f.Notes;
+        }
+        wsOverview.Columns().AdjustToContents();
+
+        // شیت ۲: مختصات تمام نقاط (قابل ایمپورت مستقیم مجدد با مشخصات کامل)
         var wsPts = wb.Worksheets.Add("مختصات نقاط");
         wsPts.RightToLeft = true;
 
-        wsPts.Cell(1, 1).Value = "گوشه";
-        wsPts.Cell(1, 2).Value = "X (Easting - m)";
-        wsPts.Cell(1, 3).Value = "Y (Northing - m)";
-        wsPts.Cell(1, 4).Value = "زون UTM";
-        wsPts.Cell(1, 5).Value = "عرض جغرافیایی (Lat)";
-        wsPts.Cell(1, 6).Value = "طول جغرافیایی (Lon)";
-        wsPts.Cell(1, 7).Value = "عرض (DMS)";
-        wsPts.Cell(1, 8).Value = "طول (DMS)";
-        wsPts.Cell(1, 9).Value = "توضیحات";
+        string[] ptHeaders = { "نام محدوده", "نام مالک", "شماره تماس", "پلاک ثبتی", "کاربری", "نشانی", "گوشه", "X (Easting - m)", "Y (Northing - m)", "زون UTM", "عرض جغرافیایی (Lat)", "طول جغرافیایی (Lon)", "توضیحات" };
+        for (int c = 0; c < ptHeaders.Length; c++) wsPts.Cell(1, c + 1).Value = ptHeaders[c];
+        StyleHeader(wsPts.Range(1, 1, 1, ptHeaders.Length));
 
-        var headerRange = wsPts.Range(1, 1, 1, 9);
-        headerRange.Style.Font.Bold = true;
-        headerRange.Style.Fill.BackgroundColor = XLColor.FromHtml("#1E3A5F");
-        headerRange.Style.Font.FontColor = XLColor.White;
-        headerRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-
-        for (int i = 0; i < points.Count; i++)
+        int row = 2;
+        foreach (var f in features)
         {
-            var p = points[i];
-            int r = i + 2;
-            wsPts.Cell(r, 1).Value = p.Label;
-            wsPts.Cell(r, 2).Value = Math.Round(p.Easting, 4);
-            wsPts.Cell(r, 3).Value = Math.Round(p.Northing, 4);
-            wsPts.Cell(r, 4).Value = p.ZoneDisplay;
-            wsPts.Cell(r, 5).Value = Math.Round(p.Latitude, 8);
-            wsPts.Cell(r, 6).Value = Math.Round(p.Longitude, 8);
-            wsPts.Cell(r, 7).Value = CoordinateConverter.ToDmsString(p.Latitude, true);
-            wsPts.Cell(r, 8).Value = CoordinateConverter.ToDmsString(p.Longitude, false);
-            wsPts.Cell(r, 9).Value = p.Description;
+            foreach (var p in f.Points)
+            {
+                wsPts.Cell(row, 1).Value = f.Name;
+                wsPts.Cell(row, 2).Value = f.EffectiveOwnerName;
+                wsPts.Cell(row, 3).Value = f.PhoneNumber;
+                wsPts.Cell(row, 4).Value = f.ParcelNumber;
+                wsPts.Cell(row, 5).Value = f.LandUse;
+                wsPts.Cell(row, 6).Value = f.Address;
+                wsPts.Cell(row, 7).Value = p.Label;
+                wsPts.Cell(row, 8).Value = Math.Round(p.Easting, 4);
+                wsPts.Cell(row, 9).Value = Math.Round(p.Northing, 4);
+                wsPts.Cell(row, 10).Value = p.ZoneDisplay;
+                wsPts.Cell(row, 11).Value = Math.Round(p.Latitude, 8);
+                wsPts.Cell(row, 12).Value = Math.Round(p.Longitude, 8);
+                wsPts.Cell(row, 13).Value = p.Description;
+                row++;
+            }
         }
         wsPts.Columns().AdjustToContents();
 
-        var wsSummary = wb.Worksheets.Add("اضلاع و مساحت");
-        wsSummary.RightToLeft = true;
+        // شیت ۳: جدول اضلاع
+        var wsEdges = wb.Worksheets.Add("اضلاع و آزیموت");
+        wsEdges.RightToLeft = true;
+        string[] eHeaders = { "نام محدوده", "ضلع", "طول واقعی زمین (m)", "طول مسطح UTM (m)", "آزیموت (درجه)" };
+        for (int c = 0; c < eHeaders.Length; c++) wsEdges.Cell(1, c + 1).Value = eHeaders[c];
+        StyleHeader(wsEdges.Range(1, 1, 1, eHeaders.Length));
 
-        wsSummary.Cell(1, 1).Value = "ضلع";
-        wsSummary.Cell(1, 2).Value = "طول واقعی روی زمین (متر)";
-        wsSummary.Cell(1, 3).Value = "طول مسطح UTM (متر)";
-        wsSummary.Cell(1, 4).Value = "آزیموت (درجه)";
-        wsSummary.Cell(1, 5).Value = "ضریب مقیاس UTM";
-
-        var h2 = wsSummary.Range(1, 1, 1, 5);
-        h2.Style.Font.Bold = true;
-        h2.Style.Fill.BackgroundColor = XLColor.FromHtml("#1E3A5F");
-        h2.Style.Font.FontColor = XLColor.White;
-
-        for (int i = 0; i < metrics.Edges.Count; i++)
+        int eRow = 2;
+        foreach (var f in features)
         {
-            var e = metrics.Edges[i];
-            int r = i + 2;
-            wsSummary.Cell(r, 1).Value = e.EdgeName;
-            wsSummary.Cell(r, 2).Value = Math.Round(e.GroundLengthMeters, 3);
-            wsSummary.Cell(r, 3).Value = Math.Round(e.PlanarLengthMeters, 3);
-            wsSummary.Cell(r, 4).Value = Math.Round(e.AzimuthDegrees, 2);
-            wsSummary.Cell(r, 5).Value = Math.Round(e.ScaleFactor, 7);
+            foreach (var e in f.Metrics.Edges)
+            {
+                wsEdges.Cell(eRow, 1).Value = f.Name;
+                wsEdges.Cell(eRow, 2).Value = e.EdgeName;
+                wsEdges.Cell(eRow, 3).Value = Math.Round(e.GroundLengthMeters, 3);
+                wsEdges.Cell(eRow, 4).Value = Math.Round(e.PlanarLengthMeters, 3);
+                wsEdges.Cell(eRow, 5).Value = Math.Round(e.AzimuthDegrees, 2);
+                eRow++;
+            }
         }
-
-        int summaryStart = metrics.Edges.Count + 4;
-        wsSummary.Cell(summaryStart, 1).Value = "عنوان پروژه";
-        wsSummary.Cell(summaryStart, 2).Value = printInfo.ProjectTitle;
-        wsSummary.Cell(summaryStart + 1, 1).Value = "نام مالک / متقاضی";
-        wsSummary.Cell(summaryStart + 1, 2).Value = printInfo.OwnerName;
-        wsSummary.Cell(summaryStart + 2, 1).Value = "پلاک ثبتی";
-        wsSummary.Cell(summaryStart + 2, 2).Value = printInfo.ParcelNumber;
-        wsSummary.Cell(summaryStart + 3, 1).Value = "محیط کل واقعی (متر)";
-        wsSummary.Cell(summaryStart + 3, 2).Value = Math.Round(metrics.GroundPerimeterMeters, 3);
-        wsSummary.Cell(summaryStart + 4, 1).Value = "مساحت کل واقعی زمین (مترمربع)";
-        wsSummary.Cell(summaryStart + 4, 2).Value = Math.Round(metrics.GroundAreaSqMeters, 3);
-        wsSummary.Cell(summaryStart + 5, 1).Value = "مساحت کل واقعی (هکتار)";
-        wsSummary.Cell(summaryStart + 5, 2).Value = Math.Round(metrics.GroundAreaHectares, 6);
-        wsSummary.Cell(summaryStart + 6, 1).Value = "مساحت مسطح UTM (مترمربع)";
-        wsSummary.Cell(summaryStart + 6, 2).Value = Math.Round(metrics.PlanarAreaSqMeters, 3);
-        wsSummary.Cell(summaryStart + 7, 1).Value = "ضریب مقیاس میانگین UTM";
-        wsSummary.Cell(summaryStart + 7, 2).Value = Math.Round(metrics.AverageScaleFactor, 7);
-
-        wsSummary.Range(summaryStart, 1, summaryStart + 7, 1).Style.Font.Bold = true;
-        wsSummary.Columns().AdjustToContents();
+        wsEdges.Columns().AdjustToContents();
 
         wb.SaveAs(filePath);
     }
 
-    public static List<SurveyPoint> ImportExcel(string filePath, int defaultZone, bool defaultNorthern)
+    private static void StyleHeader(IXLRange range)
     {
-        var points = new List<SurveyPoint>();
-        using var wb = new XLWorkbook(filePath);
-        var ws = wb.Worksheet(1);
-        var rows = ws.RangeUsed()?.RowsUsed();
-        if (rows == null) return points;
-
-        foreach (var row in rows.Skip(1))
-        {
-            string c1 = row.Cell(1).GetString().Trim();
-            string c2 = row.Cell(2).GetString().Trim();
-            string c3 = row.Cell(3).GetString().Trim();
-
-            double v1, v2;
-            string? label = null;
-            int zoneCol = 4;
-
-            if (double.TryParse(PersianTextHelper.ToEnglishDigits(c2), NumberStyles.Float, CultureInfo.InvariantCulture, out v1) &&
-                double.TryParse(PersianTextHelper.ToEnglishDigits(c3), NumberStyles.Float, CultureInfo.InvariantCulture, out v2))
-            {
-                label = c1;
-            }
-            else if (double.TryParse(PersianTextHelper.ToEnglishDigits(c1), NumberStyles.Float, CultureInfo.InvariantCulture, out v1) &&
-                     double.TryParse(PersianTextHelper.ToEnglishDigits(c2), NumberStyles.Float, CultureInfo.InvariantCulture, out v2))
-            {
-                zoneCol = 3;
-            }
-            else
-            {
-                continue;
-            }
-
-            int zone = defaultZone;
-            bool isNorth = defaultNorthern;
-            string zoneStr = row.Cell(zoneCol).GetString().Trim();
-            if (!string.IsNullOrEmpty(zoneStr))
-            {
-                if (zoneStr.EndsWith("S", StringComparison.OrdinalIgnoreCase)) isNorth = false;
-                string numPart = new string(zoneStr.Where(char.IsDigit).ToArray());
-                if (int.TryParse(numPart, out int z) && z is >= 1 and <= 60) zone = z;
-            }
-
-            var pt = CreatePointFromAutoDetect(v1, v2, zone, isNorth, label);
-            pt.Description = row.Cell(9).GetString().Trim();
-            points.Add(pt);
-        }
-
-        GeometryCalculator.ReindexAndRelabel(points);
-        return points;
+        range.Style.Font.Bold = true;
+        range.Style.Fill.BackgroundColor = XLColor.FromHtml("#1E3A5F");
+        range.Style.Font.FontColor = XLColor.White;
+        range.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
     }
 
     #endregion
 
-    #region Google Earth KML / KMZ (تکی و چندمحدوده‌ای)
+    #region ایمپورت جامع با پشتیبانی از پیش‌نمایش (Excel / CSV / TXT / KML / KMZ / CADPROJ)
 
-    public static void ExportKmlOrKmz(string filePath, IReadOnlyList<SurveyPoint> points, PolygonMetrics metrics, string projectTitle)
+    public static List<SurveyFeature> ParseImportFile(string filePath, int defaultZone, bool defaultNorthern)
     {
-        var single = new SurveyFeature
+        string ext = Path.GetExtension(filePath).ToLowerInvariant();
+        return ext switch
         {
-            Name = string.IsNullOrWhiteSpace(projectTitle) ? "محدوده 1" : projectTitle,
-            ColorHex = "#38BDF8",
-            IsVisible = true,
-            IsClosedPolygon = metrics.IsPolygonClosed,
-            Points = new ObservableCollection<SurveyPoint>(points),
-            Metrics = metrics
+            ".cadproj" => LoadProject(filePath).Features,
+            ".xlsx" => ParseExcelFeatures(filePath, defaultZone, defaultNorthern),
+            ".kml" or ".kmz" => ParseKmlOrKmzFeatures(filePath, defaultZone),
+            _ => ParseCsvOrTxtFeatures(filePath, defaultZone, defaultNorthern)
         };
-        ExportFeaturesKmlOrKmz(filePath, new[] { single }, projectTitle, useGroundMeasurements: true, activeZone: 41, activeNorthern: true);
     }
+
+    private static List<SurveyFeature> ParseExcelFeatures(string filePath, int defaultZone, bool defaultNorthern)
+    {
+        var featureMap = new Dictionary<string, SurveyFeature>(StringComparer.OrdinalIgnoreCase);
+        using var wb = new XLWorkbook(filePath);
+
+        // اگر شیت "مختصات نقاط" وجود دارد از آن بخوان، در غیر این صورت شیت اول
+        var ws = wb.Worksheets.FirstOrDefault(w => w.Name.Contains("مختصات")) ?? wb.Worksheet(1);
+        var rows = ws.RangeUsed()?.RowsUsed()?.ToList();
+        if (rows == null || rows.Count == 0) return new List<SurveyFeature>();
+
+        string h1 = rows[0].Cell(1).GetString().Trim();
+        bool isRichFormat = h1.Contains("محدوده") || h1.Contains("Feature", StringComparison.OrdinalIgnoreCase);
+
+        if (isRichFormat)
+        {
+            foreach (var r in rows.Skip(1))
+            {
+                string fName = r.Cell(1).GetString().Trim();
+                if (string.IsNullOrWhiteSpace(fName)) fName = "محدوده ایمپورت‌شده";
+
+                string xStr = PersianTextHelper.ToEnglishDigits(r.Cell(8).GetString().Trim());
+                string yStr = PersianTextHelper.ToEnglishDigits(r.Cell(9).GetString().Trim());
+                if (!double.TryParse(xStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double v1) ||
+                    !double.TryParse(yStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double v2))
+                    continue;
+
+                if (!featureMap.TryGetValue(fName, out var feat))
+                {
+                    feat = new SurveyFeature
+                    {
+                        Name = fName,
+                        OwnerName = r.Cell(2).GetString().Trim(),
+                        PhoneNumber = r.Cell(3).GetString().Trim(),
+                        ParcelNumber = r.Cell(4).GetString().Trim(),
+                        LandUse = r.Cell(5).GetString().Trim(),
+                        Address = r.Cell(6).GetString().Trim(),
+                        ColorHex = SurveyFeature.PickPaletteColor(featureMap.Count),
+                        IsClosedPolygon = true
+                    };
+                    featureMap[fName] = feat;
+                }
+
+                ParseZoneString(r.Cell(10).GetString().Trim(), defaultZone, defaultNorthern, out int z, out bool isN);
+                var pt = CreatePointFromAutoDetect(v1, v2, z, isN, r.Cell(7).GetString().Trim());
+                pt.Description = r.Cell(13).GetString().Trim();
+                feat.Points.Add(pt);
+            }
+        }
+        else
+        {
+            // فرمت ساده یا قدیمی اکسل
+            var feat = new SurveyFeature
+            {
+                Name = Path.GetFileNameWithoutExtension(filePath),
+                ColorHex = SurveyFeature.PickPaletteColor(0),
+                IsClosedPolygon = true
+            };
+            foreach (var r in rows.Skip(1))
+            {
+                string c1 = PersianTextHelper.ToEnglishDigits(r.Cell(1).GetString().Trim());
+                string c2 = PersianTextHelper.ToEnglishDigits(r.Cell(2).GetString().Trim());
+                string c3 = PersianTextHelper.ToEnglishDigits(r.Cell(3).GetString().Trim());
+
+                double v1, v2;
+                string? label = null;
+                int zCol = 4;
+                if (double.TryParse(c2, NumberStyles.Float, CultureInfo.InvariantCulture, out v1) &&
+                    double.TryParse(c3, NumberStyles.Float, CultureInfo.InvariantCulture, out v2))
+                    label = c1;
+                else if (double.TryParse(c1, NumberStyles.Float, CultureInfo.InvariantCulture, out v1) &&
+                         double.TryParse(c2, NumberStyles.Float, CultureInfo.InvariantCulture, out v2))
+                    zCol = 3;
+                else continue;
+
+                ParseZoneString(r.Cell(zCol).GetString().Trim(), defaultZone, defaultNorthern, out int z, out bool isN);
+                feat.Points.Add(CreatePointFromAutoDetect(v1, v2, z, isN, label));
+            }
+            if (feat.Points.Count > 0) featureMap[feat.Name] = feat;
+        }
+
+        var result = featureMap.Values.Where(f => f.Points.Count > 0).ToList();
+        foreach (var f in result)
+        {
+            GeometryCalculator.ReindexAndRelabel(f.Points);
+            f.Metrics = GeometryCalculator.CalculateMetrics(f.Points, f.IsClosedPolygon);
+            f.UpdateBounds();
+        }
+        return result;
+    }
+
+    private static List<SurveyFeature> ParseCsvOrTxtFeatures(string filePath, int defaultZone, bool defaultNorthern)
+    {
+        var lines = File.ReadAllLines(filePath, Encoding.UTF8);
+        if (lines.Length == 0) return new List<SurveyFeature>();
+
+        var featureMap = new Dictionary<string, SurveyFeature>(StringComparer.OrdinalIgnoreCase);
+        bool isRich = lines[0].StartsWith("FeatureName,", StringComparison.OrdinalIgnoreCase);
+
+        if (isRich)
+        {
+            foreach (string raw in lines.Skip(1))
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                var cols = SplitCsvLine(raw);
+                if (cols.Count < 10) continue;
+
+                string fName = string.IsNullOrWhiteSpace(cols[0]) ? "محدوده 1" : cols[0].Trim();
+                if (!double.TryParse(PersianTextHelper.ToEnglishDigits(cols[8]), NumberStyles.Float, CultureInfo.InvariantCulture, out double v1) ||
+                    !double.TryParse(PersianTextHelper.ToEnglishDigits(cols[9]), NumberStyles.Float, CultureInfo.InvariantCulture, out double v2))
+                    continue;
+
+                if (!featureMap.TryGetValue(fName, out var feat))
+                {
+                    feat = new SurveyFeature
+                    {
+                        Name = fName,
+                        OwnerName = cols[1].Trim(),
+                        PhoneNumber = cols[2].Trim(),
+                        ParcelNumber = cols[3].Trim(),
+                        LandUse = cols[4].Trim(),
+                        Address = cols[5].Trim(),
+                        IsClosedPolygon = cols[6].Trim() != "0",
+                        ColorHex = SurveyFeature.PickPaletteColor(featureMap.Count)
+                    };
+                    featureMap[fName] = feat;
+                }
+
+                int z = cols.Count > 10 && int.TryParse(cols[10], out int pz) && pz is >= 1 and <= 60 ? pz : defaultZone;
+                bool isN = !(cols.Count > 11 && cols[11].Equals("S", StringComparison.OrdinalIgnoreCase));
+                var pt = CreatePointFromAutoDetect(v1, v2, z, isN, cols[7].Trim());
+                if (cols.Count > 14) pt.Description = cols[14].Trim();
+                feat.Points.Add(pt);
+            }
+        }
+        else
+        {
+            var feat = new SurveyFeature
+            {
+                Name = Path.GetFileNameWithoutExtension(filePath),
+                ColorHex = SurveyFeature.PickPaletteColor(0),
+                IsClosedPolygon = true
+            };
+
+            foreach (string rawLine in lines)
+            {
+                string line = PersianTextHelper.ToEnglishDigits(rawLine.Trim());
+                if (string.IsNullOrWhiteSpace(line) || line.StartsWith("#")) continue;
+                var parts = line.Split(new[] { ',', ';', '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 2) continue;
+                if (parts[0].Contains("Label", StringComparison.OrdinalIgnoreCase) ||
+                    parts[0].Contains("Easting", StringComparison.OrdinalIgnoreCase) ||
+                    parts[0].Contains("نقطه", StringComparison.OrdinalIgnoreCase)) continue;
+
+                int idx = 0;
+                string? customLabel = null;
+                if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+                {
+                    customLabel = parts[0].Trim('"');
+                    idx = 1;
+                }
+                if (parts.Length < idx + 2) continue;
+                if (!double.TryParse(parts[idx], NumberStyles.Float, CultureInfo.InvariantCulture, out double v1)) continue;
+                if (!double.TryParse(parts[idx + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out double v2)) continue;
+
+                int zone = defaultZone;
+                bool isNorth = defaultNorthern;
+                if (parts.Length > idx + 2 && int.TryParse(parts[idx + 2], out int parsedZone) && parsedZone is >= 1 and <= 60) zone = parsedZone;
+                if (parts.Length > idx + 3 && parts[idx + 3].Equals("S", StringComparison.OrdinalIgnoreCase)) isNorth = false;
+                feat.Points.Add(CreatePointFromAutoDetect(v1, v2, zone, isNorth, customLabel));
+            }
+            if (feat.Points.Count > 0) featureMap[feat.Name] = feat;
+        }
+
+        var result = featureMap.Values.Where(f => f.Points.Count > 0).ToList();
+        foreach (var f in result)
+        {
+            GeometryCalculator.ReindexAndRelabel(f.Points);
+            f.Metrics = GeometryCalculator.CalculateMetrics(f.Points, f.IsClosedPolygon);
+            f.UpdateBounds();
+        }
+        return result;
+    }
+
+    private static List<SurveyFeature> ParseKmlOrKmzFeatures(string filePath, int defaultZone)
+    {
+        string kmlXml;
+        if (Path.GetExtension(filePath).Equals(".kmz", StringComparison.OrdinalIgnoreCase))
+        {
+            using var zip = ZipFile.OpenRead(filePath);
+            var kmlEntry = zip.Entries.FirstOrDefault(e => e.FullName.EndsWith(".kml", StringComparison.OrdinalIgnoreCase))
+                           ?? throw new InvalidDataException("فایل KML درون KMZ یافت نشد.");
+            using var sr = new StreamReader(kmlEntry.Open(), Encoding.UTF8);
+            kmlXml = sr.ReadToEnd();
+        }
+        else
+        {
+            kmlXml = File.ReadAllText(filePath, Encoding.UTF8);
+        }
+
+        var doc = XDocument.Parse(kmlXml);
+        var features = new List<SurveyFeature>();
+
+        foreach (var pm in doc.Descendants().Where(e => e.Name.LocalName == "Placemark"))
+        {
+            string name = pm.Elements().FirstOrDefault(e => e.Name.LocalName == "name")?.Value?.Trim() ?? $"محدوده {features.Count + 1}";
+            string desc = pm.Elements().FirstOrDefault(e => e.Name.LocalName == "description")?.Value?.Trim() ?? string.Empty;
+
+            var polyCoords = pm.Descendants().FirstOrDefault(e => e.Name.LocalName == "Polygon")
+                ?.Descendants().FirstOrDefault(e => e.Name.LocalName == "coordinates")?.Value;
+            var lineCoords = pm.Descendants().FirstOrDefault(e => e.Name.LocalName == "LineString")
+                ?.Descendants().FirstOrDefault(e => e.Name.LocalName == "coordinates")?.Value;
+
+            bool isClosed = !string.IsNullOrWhiteSpace(polyCoords);
+            string? rawCoords = isClosed ? polyCoords : lineCoords;
+            if (string.IsNullOrWhiteSpace(rawCoords)) continue;
+
+            var tokens = rawCoords.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            var feat = new SurveyFeature
+            {
+                Name = name,
+                Notes = desc,
+                IsClosedPolygon = isClosed,
+                ColorHex = SurveyFeature.PickPaletteColor(features.Count)
+            };
+
+            foreach (var tok in tokens)
+            {
+                var p = tok.Split(',');
+                if (p.Length < 2) continue;
+                if (double.TryParse(p[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double lon) &&
+                    double.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double lat))
+                {
+                    var utm = CoordinateConverter.LatLonToUtm(lat, lon, defaultZone);
+                    feat.Points.Add(new SurveyPoint
+                    {
+                        Latitude = lat, Longitude = lon,
+                        Easting = utm.Easting, Northing = utm.Northing,
+                        UtmZone = utm.Zone, IsNorthernHemisphere = utm.IsNorthern
+                    });
+                }
+            }
+
+            if (isClosed && feat.Points.Count > 2)
+            {
+                var first = feat.Points[0];
+                var last = feat.Points[^1];
+                if (Math.Abs(first.Easting - last.Easting) < 1e-2 && Math.Abs(first.Northing - last.Northing) < 1e-2)
+                    feat.Points.RemoveAt(feat.Points.Count - 1);
+            }
+
+            if (feat.Points.Count >= 2)
+            {
+                GeometryCalculator.ReindexAndRelabel(feat.Points);
+                feat.Metrics = GeometryCalculator.CalculateMetrics(feat.Points, feat.IsClosedPolygon);
+                feat.UpdateBounds();
+                features.Add(feat);
+            }
+        }
+
+        return features;
+    }
+
+    private static List<string> SplitCsvLine(string line)
+    {
+        var result = new List<string>();
+        var cur = new StringBuilder();
+        bool inQuotes = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (inQuotes)
+            {
+                if (c == '"' && i + 1 < line.Length && line[i + 1] == '"') { cur.Append('"'); i++; }
+                else if (c == '"') inQuotes = false;
+                else cur.Append(c);
+            }
+            else
+            {
+                if (c == '"') inQuotes = true;
+                else if (c == ',') { result.Add(cur.ToString()); cur.Clear(); }
+                else cur.Append(c);
+            }
+        }
+        result.Add(cur.ToString());
+        return result;
+    }
+
+    private static void ParseZoneString(string zoneStr, int defaultZone, bool defaultNorthern, out int zone, out bool isNorth)
+    {
+        zone = defaultZone;
+        isNorth = defaultNorthern;
+        if (string.IsNullOrWhiteSpace(zoneStr)) return;
+        if (zoneStr.EndsWith("S", StringComparison.OrdinalIgnoreCase)) isNorth = false;
+        string numPart = new string(zoneStr.Where(char.IsDigit).ToArray());
+        if (int.TryParse(numPart, out int z) && z is >= 1 and <= 60) zone = z;
+    }
+
+    #endregion
+
+    #region Google Earth KML / KMZ (تکی و چندمحدوده‌ای با مشخصات کامل مالک)
 
     public static void ExportFeaturesKmlOrKmz(
         string filePath,
@@ -355,10 +646,10 @@ public static class ProjectIoService
         var docElem = new XElement(ns + "Document",
             new XElement(ns + "name", string.IsNullOrWhiteSpace(projectTitle) ? "NegarestanCAD Project" : projectTitle));
 
-        var visible = features.Where(f => f.IsVisible && f.Points.Count > 0).ToList();
-        for (int i = 0; i < visible.Count; i++)
+        var list = features.Where(f => f.Points.Count > 0).ToList();
+        for (int i = 0; i < list.Count; i++)
         {
-            var feat = visible[i];
+            var feat = list[i];
             string styleId = $"featStyle_{i}";
             docElem.Add(new XElement(ns + "Style", new XAttribute("id", styleId),
                 new XElement(ns + "LineStyle",
@@ -367,15 +658,21 @@ public static class ProjectIoService
                 new XElement(ns + "PolyStyle",
                     new XElement(ns + "color", HexToKmlColor(feat.ColorHex, 0x55)))));
 
-            var folder = new XElement(ns + "Folder",
-                new XElement(ns + "name", feat.Name));
+            var descLines = new List<string> { $"مالک: {feat.EffectiveOwnerName}" };
+            if (!string.IsNullOrWhiteSpace(feat.ParcelNumber)) descLines.Add($"پلاک ثبتی: {feat.ParcelNumber}");
+            if (!string.IsNullOrWhiteSpace(feat.LandUse)) descLines.Add($"کاربری: {feat.LandUse}");
+            if (!string.IsNullOrWhiteSpace(feat.PhoneNumber)) descLines.Add($"تماس: {feat.PhoneNumber}");
+            if (!string.IsNullOrWhiteSpace(feat.Address)) descLines.Add($"نشانی: {feat.Address}");
+            if (!string.IsNullOrWhiteSpace(feat.Notes)) descLines.Add($"توضیحات: {feat.Notes}");
+            string fullDesc = string.Join("\n", descLines);
+
+            var folder = new XElement(ns + "Folder", new XElement(ns + "name", feat.Name));
 
             foreach (var p in feat.Points)
             {
                 folder.Add(new XElement(ns + "Placemark",
                     new XElement(ns + "name", $"{feat.Name} - {p.Label}"),
-                    new XElement(ns + "description",
-                        $"UTM ({p.ZoneDisplay}): X={p.Easting:F3}, Y={p.Northing:F3}\nLat={p.Latitude:F7}, Lon={p.Longitude:F7}"),
+                    new XElement(ns + "description", $"UTM ({p.ZoneDisplay}): X={p.Easting:F3}, Y={p.Northing:F3}\nLat={p.Latitude:F7}, Lon={p.Longitude:F7}"),
                     new XElement(ns + "Point",
                         new XElement(ns + "coordinates",
                             string.Format(CultureInfo.InvariantCulture, "{0:F8},{1:F8},0", p.Longitude, p.Latitude)))));
@@ -384,12 +681,12 @@ public static class ProjectIoService
             if (feat.Metrics.IsPolygonClosed && feat.Points.Count >= 3)
             {
                 double area = useGroundMeasurements ? feat.Metrics.GroundAreaSqMeters : feat.Metrics.PlanarAreaSqMeters;
-                var coordList = feat.Points
-                    .Concat(new[] { feat.Points[0] })
+                var coordList = feat.Points.Concat(new[] { feat.Points[0] })
                     .Select(p => string.Format(CultureInfo.InvariantCulture, "{0:F8},{1:F8},0", p.Longitude, p.Latitude));
 
                 folder.Add(new XElement(ns + "Placemark",
                     new XElement(ns + "name", $"{feat.Name} — مساحت {area:N2} مترمربع"),
+                    new XElement(ns + "description", fullDesc),
                     new XElement(ns + "styleUrl", $"#{styleId}"),
                     new XElement(ns + "Polygon",
                         new XElement(ns + "outerBoundaryIs",
@@ -404,6 +701,7 @@ public static class ProjectIoService
 
                 folder.Add(new XElement(ns + "Placemark",
                     new XElement(ns + "name", $"{feat.Name} — طول مسیر {len:N2} متر"),
+                    new XElement(ns + "description", fullDesc),
                     new XElement(ns + "styleUrl", $"#{styleId}"),
                     new XElement(ns + "LineString",
                         new XElement(ns + "coordinates", string.Join(" ", coordList)))));
@@ -411,8 +709,7 @@ public static class ProjectIoService
 
             if (feat.OffsetPolygon.Count >= 3)
             {
-                var offCoords = feat.OffsetPolygon
-                    .Concat(new[] { feat.OffsetPolygon[0] })
+                var offCoords = feat.OffsetPolygon.Concat(new[] { feat.OffsetPolygon[0] })
                     .Select(wp =>
                     {
                         var g = CoordinateConverter.UtmToLatLon(wp.X, wp.Y, activeZone, activeNorthern);
@@ -430,8 +727,7 @@ public static class ProjectIoService
             docElem.Add(folder);
         }
 
-        var kml = new XDocument(new XDeclaration("1.0", "UTF-8", null),
-            new XElement(ns + "kml", docElem));
+        var kml = new XDocument(new XDeclaration("1.0", "UTF-8", null), new XElement(ns + "kml", docElem));
         return kml.ToString();
     }
 
@@ -445,12 +741,9 @@ public static class ProjectIoService
             return new SurveyPoint
             {
                 Label = string.IsNullOrWhiteSpace(label) ? "A" : label,
-                Latitude = v1,
-                Longitude = v2,
-                Easting = utm.Easting,
-                Northing = utm.Northing,
-                UtmZone = utm.Zone,
-                IsNorthernHemisphere = utm.IsNorthern
+                Latitude = v1, Longitude = v2,
+                Easting = utm.Easting, Northing = utm.Northing,
+                UtmZone = utm.Zone, IsNorthernHemisphere = utm.IsNorthern
             };
         }
         else
@@ -459,12 +752,9 @@ public static class ProjectIoService
             return new SurveyPoint
             {
                 Label = string.IsNullOrWhiteSpace(label) ? "A" : label,
-                Easting = v1,
-                Northing = v2,
-                Latitude = geo.Latitude,
-                Longitude = geo.Longitude,
-                UtmZone = zone,
-                IsNorthernHemisphere = isNorth
+                Easting = v1, Northing = v2,
+                Latitude = geo.Latitude, Longitude = geo.Longitude,
+                UtmZone = zone, IsNorthernHemisphere = isNorth
             };
         }
     }

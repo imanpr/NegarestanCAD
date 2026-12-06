@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="تنظیمات برنامه — نگارستان کَد"
-        Height="680" Width="620" ResizeMode="NoResize"
+        Height="740" Width="640" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         FlowDirection="RightToLeft"
         FontFamily="{StaticResource VazirmatnFont}"
@@ -154,10 +154,44 @@
                         </DockPanel>
                     </StackPanel>
                 </Border>
+
+                <!-- بخش ۴: ایمنی فایل، پشتیبان‌گیری خودکار و عملکرد پروژه‌های بزرگ -->
+                <Border Background="{StaticResource CardBgBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,6" BorderBrush="#334155" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="مدیریت پروژه، پشتیبان‌گیری خودکار و دقت محاسبات" FontWeight="Bold" FontSize="12.5" Foreground="#38BDF8" Margin="0,0,0,8"/>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="ذخیره خودکار پشتیبان (Auto-Save)" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="CmbAutoSaveInterval">
+                                    <ComboBoxItem Content="خاموش"/>
+                                    <ComboBoxItem Content="هر ۲ دقیقه"/>
+                                    <ComboBoxItem Content="هر ۵ دقیقه (پیشنهادی)"/>
+                                    <ComboBoxItem Content="هر ۱۰ دقیقه"/>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="تعداد ارقام اعشار مختصات UTM" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="CmbCoordDecimals">
+                                    <ComboBoxItem Content="۲ رقم اعشار (0.00)"/>
+                                    <ComboBoxItem Content="۳ رقم اعشار (0.000 — استاندارد)"/>
+                                    <ComboBoxItem Content="۴ رقم اعشار (0.0000)"/>
+                                </ComboBox>
+                            </StackPanel>
+                        </Grid>
+
+                        <CheckBox x:Name="ChkAutoOverlap" Content="تشخیص خودکار همپوشانی (تداخل املاک) هنگام ویرایش" Margin="0,0,0,5"/>
+                        <CheckBox x:Name="ChkDefaultExportAll" Content="در خروجی‌های چندمحدوده‌ای، پیش‌فرض روی «همه محدوده‌های روشن» باشد"/>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
 
-        <!-- دکمه‌های ذخیره و انصراف -->
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
             <Button Content="💾 ذخیره تنظیمات" Style="{StaticResource SuccessButtonStyle}" Width="135" Height="34" Click="BtnSave_Click" Margin="0,0,8,0"/>
             <Button Content="انصراف" Width="90" Height="34" Click="BtnCancel_Click"/>

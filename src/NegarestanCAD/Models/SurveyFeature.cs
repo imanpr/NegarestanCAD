@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace NegarestanCAD.Models;
 
 /// <summary>
-/// یک محدوده (پلیگون بسته) یا مسیر (خط باز) مستقل با نام مالک، رنگ، وضعیت نمایش و حریم/عقب‌نشینی
+/// یک محدوده (پلیگون بسته) یا مسیر (خط باز) مستقل با مشخصات کامل مالک، پلاک ثبتی، کاربری، تماس، نشانی، رنگ و حریم
 /// </summary>
 public class SurveyFeature : INotifyPropertyChanged
 {
@@ -25,6 +25,12 @@ public class SurveyFeature : INotifyPropertyChanged
     };
 
     private string _name = "محدوده 1";
+    private string _ownerName = string.Empty;
+    private string _phoneNumber = string.Empty;
+    private string _parcelNumber = string.Empty;
+    private string _landUse = string.Empty;
+    private string _address = string.Empty;
+    private string _notes = string.Empty;
     private string _colorHex = "#38BDF8";
     private bool _isVisible = true;
     private bool _isClosedPolygon = true;
@@ -37,7 +43,61 @@ public class SurveyFeature : INotifyPropertyChanged
     public string Name
     {
         get => _name;
-        set { if (_name != value) { _name = value; OnPropertyChanged(); } }
+        set
+        {
+            if (_name != value)
+            {
+                _name = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(EffectiveOwnerName));
+                OnPropertyChanged(nameof(DisplaySubtitle));
+            }
+        }
+    }
+
+    public string OwnerName
+    {
+        get => _ownerName;
+        set
+        {
+            if (_ownerName != value)
+            {
+                _ownerName = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(EffectiveOwnerName));
+                OnPropertyChanged(nameof(DisplaySubtitle));
+            }
+        }
+    }
+
+    public string PhoneNumber
+    {
+        get => _phoneNumber;
+        set { if (_phoneNumber != value) { _phoneNumber = value; OnPropertyChanged(); OnPropertyChanged(nameof(DisplaySubtitle)); } }
+    }
+
+    public string ParcelNumber
+    {
+        get => _parcelNumber;
+        set { if (_parcelNumber != value) { _parcelNumber = value; OnPropertyChanged(); OnPropertyChanged(nameof(DisplaySubtitle)); } }
+    }
+
+    public string LandUse
+    {
+        get => _landUse;
+        set { if (_landUse != value) { _landUse = value; OnPropertyChanged(); OnPropertyChanged(nameof(DisplaySubtitle)); } }
+    }
+
+    public string Address
+    {
+        get => _address;
+        set { if (_address != value) { _address = value; OnPropertyChanged(); } }
+    }
+
+    public string Notes
+    {
+        get => _notes;
+        set { if (_notes != value) { _notes = value; OnPropertyChanged(); } }
     }
 
     public string ColorHex
@@ -75,17 +135,39 @@ public class SurveyFeature : INotifyPropertyChanged
 
     public ObservableCollection<SurveyPoint> Points { get; set; } = new();
 
-    [JsonIgnore]
-    public PolygonMetrics Metrics { get; set; } = new();
+    [JsonIgnore] public string EffectiveOwnerName => string.IsNullOrWhiteSpace(OwnerName) ? Name : OwnerName;
+    [JsonIgnore] public PolygonMetrics Metrics { get; set; } = new();
+    [JsonIgnore] public List<WorldPoint> OffsetPolygon { get; set; } = new();
+    [JsonIgnore] public double OffsetAreaSqMeters { get; set; }
+    [JsonIgnore] public double OffsetAreaDeltaSqMeters { get; set; }
 
-    [JsonIgnore]
-    public List<WorldPoint> OffsetPolygon { get; set; } = new();
+    // کش کادر محاط (AABB) برای رندر و تحلیل فوق‌سریع روی ۱۰۰۰+ محدوده
+    [JsonIgnore] public double MinX { get; private set; }
+    [JsonIgnore] public double MinY { get; private set; }
+    [JsonIgnore] public double MaxX { get; private set; }
+    [JsonIgnore] public double MaxY { get; private set; }
+    [JsonIgnore] public bool HasBounds { get; private set; }
 
-    [JsonIgnore]
-    public double OffsetAreaSqMeters { get; set; }
-
-    [JsonIgnore]
-    public double OffsetAreaDeltaSqMeters { get; set; }
+    public void UpdateBounds()
+    {
+        if (Points.Count == 0)
+        {
+            HasBounds = false;
+            return;
+        }
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        for (int i = 0; i < Points.Count; i++)
+        {
+            var p = Points[i];
+            if (p.Easting < minX) minX = p.Easting;
+            if (p.Northing < minY) minY = p.Northing;
+            if (p.Easting > maxX) maxX = p.Easting;
+            if (p.Northing > maxY) maxY = p.Northing;
+        }
+        MinX = minX; MinY = minY; MaxX = maxX; MaxY = maxY;
+        HasBounds = true;
+    }
 
     [JsonIgnore]
     public bool IsActive
@@ -98,7 +180,20 @@ public class SurveyFeature : INotifyPropertyChanged
     public string SummaryText
     {
         get => _summaryText;
-        set { if (_summaryText != value) { _summaryText = value; OnPropertyChanged(); } }
+        set { if (_summaryText != value) { _summaryText = value; OnPropertyChanged(); OnPropertyChanged(nameof(DisplaySubtitle)); } }
+    }
+
+    [JsonIgnore]
+    public string DisplaySubtitle
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(ParcelNumber)) parts.Add($"پلاک {ParcelNumber}");
+            if (!string.IsNullOrWhiteSpace(LandUse)) parts.Add(LandUse);
+            parts.Add(SummaryText);
+            return string.Join(" | ", parts);
+        }
     }
 
     [JsonIgnore]
@@ -135,4 +230,48 @@ public class CadTextSearchResult
     public double Y { get; set; }
     public double Height { get; set; }
     public string DisplayLine => $"{Text}  [{LayerName}]";
+}
+
+/// <summary>پین / یادداشت متنی روی نقشه (بدون نیاز به پلیگون)</summary>
+public class MapAnnotationPin
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Title { get; set; } = "نقطه یادداشت";
+    public string Note { get; set; } = string.Empty;
+    public string ColorHex { get; set; } = "#F59E0B";
+    public double Easting { get; set; }
+    public double Northing { get; set; }
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+    public int UtmZone { get; set; } = 41;
+    public bool IsNorthernHemisphere { get; set; } = true;
+}
+
+/// <summary>اندازه‌گذاری مهندسی دائمی شبیه DIMALIGNED اتوکد (قابل چاپ و خروجی DXF)</summary>
+public class CadDimensionItem
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public double X1 { get; set; }
+    public double Y1 { get; set; }
+    public double X2 { get; set; }
+    public double Y2 { get; set; }
+    /// <summary>فاصله عمودی خط اندازه از خط واصل دو نقطه به متر (مثبت = سمت چپ، منفی = سمت راست)</summary>
+    public double OffsetDistance { get; set; } = 4.0;
+    public string ColorHex { get; set; } = "#22C55E";
+    public int UtmZone { get; set; } = 41;
+    public bool IsNorthernHemisphere { get; set; } = true;
+
+    [JsonIgnore]
+    public double PlanarDistance => Math.Sqrt((X2 - X1) * (X2 - X1) + (Y2 - Y1) * (Y2 - Y1));
+}
+
+/// <summary>نتیجه ابزار یافتن کاربری از روی رنگ و لایه در نقشه DWG</summary>
+public class LandUseMatchInfo
+{
+    public string LayerName { get; set; } = string.Empty;
+    public RgbColor Color { get; set; }
+    public bool IsSolidHatch { get; set; } = true;
+    public int MatchCount { get; set; }
+    public string SuggestedLabel { get; set; } = string.Empty;
+    public string ColorHex => $"#{Color.R:X2}{Color.G:X2}{Color.B:X2}";
 }

@@ -15,12 +15,15 @@ public enum CanvasToolMode
     AddPoint,
     Ruler,
     AngleMeasure,
-    PickPolyline
+    PickPolyline,
+    Dimension,
+    AddPin,
+    LandUseInspector
 }
 
 /// <summary>
-/// بوم تعاملی ۶۰ فریم برای نمایش فایل‌های DWG/DXF با شاخص فضایی، چند محدوده همزمان،
-/// انتخاب خودکار قطعه از DWG، حریم‌گذاری (Offset)، تشخیص تداخل، Snap، خط‌کش چندنقطه‌ای و زاویه‌سنج
+/// بوم تعاملی ۶۰ فریم نسخه 1.5.0: شاخص فضایی، پشتیبانی ۱۰۰۰+ محدوده با Viewport Culling و LOD،
+/// ابزار Dimension اتوکد، پین/یادداشت، یافتن کاربری (هایلایت هم‌رنگ در نقشه و راهنما)، انتخاب قطعه و حریم‌گذاری
 /// </summary>
 public class CadCanvasControl : FrameworkElement
 {
@@ -28,12 +31,14 @@ public class CadCanvasControl : FrameworkElement
     private IReadOnlyList<SurveyFeature> _features = Array.Empty<SurveyFeature>();
     private string? _activeFeatureId;
     private IReadOnlyList<FeatureOverlapInfo> _overlaps = Array.Empty<FeatureOverlapInfo>();
+    private IReadOnlyList<CadDimensionItem> _dimensions = Array.Empty<CadDimensionItem>();
+    private IReadOnlyList<MapAnnotationPin> _pins = Array.Empty<MapAnnotationPin>();
     private HashSet<string> _visibleLayers = new(StringComparer.OrdinalIgnoreCase);
 
-    // تبدیل مختصات جهان (UTM) به صفحه (Screen) با دقت double
+    // تبدیل مختصات جهان (UTM) به صفحه (Screen)
     private double _originX;
     private double _originY;
-    private double _scale = 1.0; // پیکسل بر متر
+    private double _scale = 1.0;
     private double _panOffsetX;
     private double _panOffsetY;
 
@@ -46,9 +51,15 @@ public class CadCanvasControl : FrameworkElement
     private CadPolylineDrawable? _hoveredPickPolyline;
     private int _draggingPointIndex = -1;
 
-    // هایلایت نتیجه جستجوی متن DWG
+    // ابزار دایمنشن ۳ کلیکی (نقطه ۱ ← نقطه ۲ ← فاصله عمودی خط اندازه)
+    private readonly List<WorldPoint> _dimTempPoints = new();
+
+    // هایلایت جستجوی متن DWG
     private WorldPoint? _searchHighlightPoint;
     private string _searchHighlightLabel = string.Empty;
+
+    // هایلایت ابزار یافتن کاربری (هم‌رنگ / هم‌لایه در کل نقشه و راهنمای کناری)
+    private LandUseMatchInfo? _landUseHighlight;
 
     // ابزار خط‌کش و زاویه‌سنج
     private readonly List<WorldPoint> _measurePoints = new();
@@ -57,16 +68,10 @@ public class CadCanvasControl : FrameworkElement
     private RenderTargetBitmap? _cadBitmapCache;
     private bool _cadCacheDirty = true;
     private bool _isDeferringRebuild;
-    private double _cacheOriginX;
-    private double _cacheOriginY;
-    private double _cachePanX;
-    private double _cachePanY;
-    private double _cacheScale = 1.0;
-    private double _cacheWidth;
-    private double _cacheHeight;
+    private double _cacheOriginX, _cacheOriginY, _cachePanX, _cachePanY, _cacheScale = 1.0, _cacheWidth, _cacheHeight;
     private readonly DispatcherTimer _debounceTimer;
 
-    // کش پایدار قلم‌ها و رنگ‌ها برای جلوگیری از ساخت آبجکت در هر فریم
+    // کش پایدار قلم‌ها و رنگ‌ها
     private readonly Dictionary<ulong, Pen> _penCache = new();
     private readonly Dictionary<ulong, Brush> _fillCache = new();
     private bool _cachedThemeIsDark = true;
@@ -89,6 +94,9 @@ public class CadCanvasControl : FrameworkElement
     public event Action<double, double, double>? ViewportChanged;
     public event Action<IReadOnlyList<WorldPoint>, bool>? PolylinePickedFromDwg;
     public event Action<string>? FeatureSelectedByClick;
+    public event Action<double, double, double, double, double>? DimensionCreated;
+    public event Action<double, double>? PinClickedToAdd;
+    public event Action<LandUseMatchInfo>? LandUseInspected;
 
     public CadCanvasControl()
     {
@@ -132,6 +140,7 @@ public class CadCanvasControl : FrameworkElement
         _cadModel = model;
         _hoveredPickPolyline = null;
         _searchHighlightPoint = null;
+        _landUseHighlight = null;
         RefreshVisibleLayers();
         if (model != null && model.HasGeometry)
             ZoomToExtents();
@@ -150,11 +159,22 @@ public class CadCanvasControl : FrameworkElement
     public void SetSurveyFeatures(
         IReadOnlyList<SurveyFeature> features,
         string? activeFeatureId,
-        IReadOnlyList<FeatureOverlapInfo>? overlaps = null)
+        IReadOnlyList<FeatureOverlapInfo>? overlaps = null,
+        IReadOnlyList<CadDimensionItem>? dimensions = null,
+        IReadOnlyList<MapAnnotationPin>? pins = null)
     {
         _features = features ?? Array.Empty<SurveyFeature>();
         _activeFeatureId = activeFeatureId;
         _overlaps = overlaps ?? Array.Empty<FeatureOverlapInfo>();
+        if (dimensions != null) _dimensions = dimensions;
+        if (pins != null) _pins = pins;
+        InvalidateVisual();
+    }
+
+    public void ClearLandUseHighlight()
+    {
+        if (_landUseHighlight == null) return;
+        _landUseHighlight = null;
         InvalidateVisual();
     }
 
@@ -175,6 +195,7 @@ public class CadCanvasControl : FrameworkElement
     public void ClearMeasurements()
     {
         _measurePoints.Clear();
+        _dimTempPoints.Clear();
         _hoveredPickPolyline = null;
         MeasurementUpdated?.Invoke(string.Empty);
         InvalidateVisual();
@@ -215,14 +236,9 @@ public class CadCanvasControl : FrameworkElement
             }
         }
 
-        if (xs.Count == 0)
-        {
-            InvalidateVisual();
-            return;
-        }
+        if (xs.Count == 0) { InvalidateVisual(); return; }
 
-        xs.Sort();
-        ys.Sort();
+        xs.Sort(); ys.Sort();
 
         double minX, maxX, minY, maxY;
         if (xs.Count >= 40)
@@ -231,7 +247,6 @@ public class CadCanvasControl : FrameworkElement
             double q1y = ys[(int)(ys.Count * 0.05)], q3y = ys[(int)(ys.Count * 0.95)];
             double iqrX = Math.Max(10.0, q3x - q1x);
             double iqrY = Math.Max(10.0, q3y - q1y);
-
             double loX = q1x - 3.0 * iqrX, hiX = q3x + 3.0 * iqrX;
             double loY = q1y - 3.0 * iqrY, hiY = q3y + 3.0 * iqrY;
 
@@ -265,11 +280,7 @@ public class CadCanvasControl : FrameworkElement
     public void ZoomToAllVisibleFeatures()
     {
         var allPts = _features.Where(f => f.IsVisible).SelectMany(f => f.Points).ToList();
-        if (allPts.Count == 0)
-        {
-            ZoomToExtents();
-            return;
-        }
+        if (allPts.Count == 0) { ZoomToExtents(); return; }
         ZoomToPointsList(allPts);
     }
 
@@ -286,7 +297,6 @@ public class CadCanvasControl : FrameworkElement
             minX -= 25; maxX += 25;
             minY -= 25; maxY += 25;
         }
-
         FitBounds(minX, minY, maxX, maxY);
     }
 
@@ -294,7 +304,6 @@ public class CadCanvasControl : FrameworkElement
     {
         double w = ActualWidth > 10 ? ActualWidth : 800;
         double h = ActualHeight > 10 ? ActualHeight : 600;
-
         double spanX = Math.Max(1.0, maxX - minX);
         double spanY = Math.Max(1.0, maxY - minY);
 
@@ -329,13 +338,10 @@ public class CadCanvasControl : FrameworkElement
         _panOffsetX = w * 0.5;
         _panOffsetY = h * 0.5;
 
-        if (_cadBitmapCache != null)
-            ScheduleDeferredCadRebuild();
-        else
-            InvalidateCadCache();
+        if (_cadBitmapCache != null) ScheduleDeferredCadRebuild();
+        else InvalidateCadCache();
 
-        if (raiseEvent)
-            RaiseViewportChanged();
+        if (raiseEvent) RaiseViewportChanged();
     }
 
     private void RaiseViewportChanged()
@@ -370,11 +376,8 @@ public class CadCanvasControl : FrameworkElement
         _panOffsetX = mousePos.X - (worldBefore.X - _originX) * _scale;
         _panOffsetY = mousePos.Y + (worldBefore.Y - _originY) * _scale;
 
-        // زوم آنی ۶۰ فریم با کش تصویر و بازسازی تیز ۸۵ میلی‌ثانیه پس از توقف اسکرول
-        if (_cadBitmapCache != null)
-            ScheduleDeferredCadRebuild();
-        else
-            InvalidateCadCache();
+        if (_cadBitmapCache != null) ScheduleDeferredCadRebuild();
+        else InvalidateCadCache();
 
         RaiseViewportChanged();
         e.Handled = true;
@@ -386,7 +389,15 @@ public class CadCanvasControl : FrameworkElement
         Focus();
         Point pos = e.GetPosition(this);
 
-        // حالت انتخاب خودکار قطعه از روی DWG
+        // ابزار یافتن کاربری با کلیک روی هاشور یا قطعه
+        if (e.ChangedButton == MouseButton.Left && ToolMode == CanvasToolMode.LandUseInspector)
+        {
+            InspectLandUseAt(pos);
+            e.Handled = true;
+            return;
+        }
+
+        // ابزار انتخاب قطعه از DWG
         if (e.ChangedButton == MouseButton.Left && ToolMode == CanvasToolMode.PickPolyline)
         {
             var picked = _hoveredPickPolyline ?? FindNearestDwgPolyline(pos, 12.0);
@@ -398,7 +409,7 @@ public class CadCanvasControl : FrameworkElement
             }
         }
 
-        // بررسی کلیک روی یکی از نقاط محدوده فعال برای درگ مستقیم
+        // درگ مستقیم نقاط محدوده فعال
         if (e.ChangedButton == MouseButton.Left &&
             (ToolMode == CanvasToolMode.Pan || ToolMode == CanvasToolMode.AddPoint))
         {
@@ -416,13 +427,14 @@ public class CadCanvasControl : FrameworkElement
             }
         }
 
-        // کلیک دبل‌کلیک در حالت Pan روی یک محدوده غیرفعال -> فعال‌سازی آن محدوده
+        // دبل‌کلیک در حالت Pan روی محدوده غیرفعال برای فعال‌سازی
         if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2 && ToolMode == CanvasToolMode.Pan)
         {
             var wp = ScreenToWorld(pos);
             foreach (var f in _features)
             {
                 if (!f.IsVisible || f.Id == _activeFeatureId || !f.IsClosedPolygon || f.Points.Count < 3) continue;
+                if (f.HasBounds && (wp.X < f.MinX || wp.X > f.MaxX || wp.Y < f.MinY || wp.Y > f.MaxY)) continue;
                 if (GeometryAnalysisService.PointInPolygon(wp.X, wp.Y, f.Points))
                 {
                     FeatureSelectedByClick?.Invoke(f.Id);
@@ -457,13 +469,35 @@ public class CadCanvasControl : FrameworkElement
             {
                 PointClickedToAdd?.Invoke(target.X, target.Y);
             }
+            else if (ToolMode == CanvasToolMode.AddPin)
+            {
+                PinClickedToAdd?.Invoke(target.X, target.Y);
+            }
+            else if (ToolMode == CanvasToolMode.Dimension)
+            {
+                if (_dimTempPoints.Count < 2)
+                {
+                    _dimTempPoints.Add(target);
+                    if (_dimTempPoints.Count == 1)
+                        MeasurementUpdated?.Invoke("دایمنشن: نقطه دوم را کلیک کنید...");
+                    else
+                        MeasurementUpdated?.Invoke("دایمنشن: با حرکت موس فاصله خط اندازه را تنظیم و کلیک سوم را بزنید...");
+                    InvalidateVisual();
+                }
+                else
+                {
+                    var p1 = _dimTempPoints[0];
+                    var p2 = _dimTempPoints[1];
+                    double offset = ComputeSignedOffset(p1, p2, target);
+                    _dimTempPoints.Clear();
+                    MeasurementUpdated?.Invoke(string.Empty);
+                    DimensionCreated?.Invoke(p1.X, p1.Y, p2.X, p2.Y, offset);
+                    InvalidateVisual();
+                }
+            }
             else if (ToolMode == CanvasToolMode.Ruler)
             {
-                if (e.ClickCount == 2)
-                {
-                    ClearMeasurements();
-                    return;
-                }
+                if (e.ClickCount == 2) { ClearMeasurements(); return; }
                 _measurePoints.Add(target);
                 UpdateMeasurementText();
                 InvalidateVisual();
@@ -522,6 +556,14 @@ public class CadCanvasControl : FrameworkElement
             return;
         }
 
+        if (ToolMode == CanvasToolMode.LandUseInspector)
+        {
+            Cursor = Cursors.Hand;
+            WorldPoint mw = ScreenToWorld(pos);
+            CursorWorldMoved?.Invoke(mw.X, mw.Y, null);
+            return;
+        }
+
         Cursor = (ToolMode == CanvasToolMode.Pan || ToolMode == CanvasToolMode.AddPoint) && FindActiveFeaturePointAt(pos, 14.0) >= 0
             ? Cursors.SizeAll
             : Cursors.Cross;
@@ -533,7 +575,7 @@ public class CadCanvasControl : FrameworkElement
 
         CursorWorldMoved?.Invoke(world.X, world.Y, _activeSnap);
 
-        if (EnableSnap || _measurePoints.Count > 0)
+        if (EnableSnap || _measurePoints.Count > 0 || _dimTempPoints.Count > 0)
             InvalidateVisual();
     }
 
@@ -573,13 +615,100 @@ public class CadCanvasControl : FrameworkElement
         InvalidateVisual();
     }
 
+    private void InspectLandUseAt(Point screenPos)
+    {
+        if (_cadModel == null || !ShowCadUnderlay) return;
+        WorldPoint wp = ScreenToWorld(screenPos);
+        double tolWorld = 10.0 / Math.Max(1e-9, _scale);
+
+        CadHatchDrawable? matchedHatch = null;
+        var hIndices = _cadModel.SpatialGrid?.QueryHatches(wp.X - tolWorld, wp.Y - tolWorld, wp.X + tolWorld, wp.Y + tolWorld);
+        int hCount = hIndices?.Count ?? _cadModel.Hatches.Count;
+
+        // انتخاب کوچک‌ترین هاشور شامل نقطه کلیک‌شده (تا قطعه دقیق به‌جای پس‌زمینه بزرگ انتخاب شود)
+        double bestArea = double.PositiveInfinity;
+        for (int i = 0; i < hCount; i++)
+        {
+            var h = _cadModel.Hatches[hIndices != null ? hIndices[i] : i];
+            if (!_visibleLayers.Contains(h.LayerName) || h.Loops.Count == 0) continue;
+            if (wp.X < h.MinX || wp.X > h.MaxX || wp.Y < h.MinY || wp.Y > h.MaxY) continue;
+
+            foreach (var loop in h.Loops)
+            {
+                if (loop.Count >= 3 && GeometryAnalysisService.PointInWorldPolygon(wp.X, wp.Y, loop))
+                {
+                    double a = Math.Abs(GeometryAnalysisService.SignedArea(loop));
+                    if (a < bestArea)
+                    {
+                        bestArea = a;
+                        matchedHatch = h;
+                    }
+                    break;
+                }
+            }
+        }
+
+        string targetLayer;
+        RgbColor targetColor;
+        bool isSolid = true;
+
+        if (matchedHatch != null)
+        {
+            targetLayer = matchedHatch.LayerName;
+            targetColor = matchedHatch.Color;
+            isSolid = matchedHatch.IsSolid;
+        }
+        else
+        {
+            var poly = FindNearestDwgPolyline(screenPos, 12.0);
+            if (poly == null)
+            {
+                _landUseHighlight = null;
+                InvalidateVisual();
+                return;
+            }
+            targetLayer = poly.LayerName;
+            targetColor = poly.Color;
+        }
+
+        int matches = 0;
+        foreach (var h in _cadModel.Hatches)
+        {
+            if (_visibleLayers.Contains(h.LayerName) && IsMatchingLandUseColor(h.Color, targetColor))
+                matches++;
+        }
+
+        _landUseHighlight = new LandUseMatchInfo
+        {
+            LayerName = targetLayer,
+            Color = targetColor,
+            IsSolidHatch = isSolid,
+            MatchCount = matches,
+            SuggestedLabel = targetLayer
+        };
+
+        LandUseInspected?.Invoke(_landUseHighlight);
+        InvalidateVisual();
+    }
+
+    private static bool IsMatchingLandUseColor(RgbColor a, RgbColor b)
+        => Math.Abs(a.R - b.R) <= 14 && Math.Abs(a.G - b.G) <= 14 && Math.Abs(a.B - b.B) <= 14;
+
+    private static double ComputeSignedOffset(WorldPoint p1, WorldPoint p2, WorldPoint p3)
+    {
+        double dx = p2.X - p1.X, dy = p2.Y - p1.Y;
+        double len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 1e-9) return 2.0;
+        double nx = -dy / len, ny = dx / len;
+        return (p3.X - p1.X) * nx + (p3.Y - p1.Y) * ny;
+    }
+
     private WorldPoint GetSnappedOrRawWorld(Point screenPos)
     {
         if (EnableSnap)
         {
             var snap = FindNearestSnap(screenPos, 14.0);
-            if (snap.HasValue)
-                return new WorldPoint(snap.Value.X, snap.Value.Y);
+            if (snap.HasValue) return new WorldPoint(snap.Value.X, snap.Value.Y);
         }
         return ScreenToWorld(screenPos);
     }
@@ -588,11 +717,16 @@ public class CadCanvasControl : FrameworkElement
     {
         double bestDistSq = tolerancePx * tolerancePx;
         SnapCandidate? best = null;
+        double tolWorld = tolerancePx / Math.Max(1e-9, _scale);
+        WorldPoint mw = ScreenToWorld(screenPos);
 
-        // اولویت اول: نقاط تمام محدوده‌های روشن (به‌جز نقطه‌ای که الان در حال درگ است)
         foreach (var feat in _features)
         {
             if (!feat.IsVisible) continue;
+            if (feat.HasBounds && (mw.X < feat.MinX - tolWorld || mw.X > feat.MaxX + tolWorld ||
+                                   mw.Y < feat.MinY - tolWorld || mw.Y > feat.MaxY + tolWorld))
+                continue;
+
             bool isActive = feat.Id == _activeFeatureId;
             for (int i = 0; i < feat.Points.Count; i++)
             {
@@ -608,12 +742,8 @@ public class CadCanvasControl : FrameworkElement
             }
         }
 
-        // اولویت دوم: نقاط Snap نقشه DWG با جستجوی آنی در Spatial Grid
         if (_cadModel != null && ShowCadUnderlay && _cadModel.SnapPoints.Count > 0)
         {
-            double tolWorld = tolerancePx / _scale;
-            WorldPoint mw = ScreenToWorld(screenPos);
-
             if (_cadModel.SpatialGrid != null)
             {
                 var candidates = _cadModel.SpatialGrid.QuerySnapPoints(
@@ -626,27 +756,7 @@ public class CadCanvasControl : FrameworkElement
 
                     Point sp = WorldToScreen(cand.X, cand.Y);
                     double d2 = (sp.X - screenPos.X) * (sp.X - screenPos.X) + (sp.Y - screenPos.Y) * (sp.Y - screenPos.Y);
-                    if (d2 < bestDistSq)
-                    {
-                        bestDistSq = d2;
-                        best = cand;
-                    }
-                }
-            }
-            else
-            {
-                foreach (var cand in _cadModel.SnapPoints)
-                {
-                    if (Math.Abs(cand.X - mw.X) > tolWorld || Math.Abs(cand.Y - mw.Y) > tolWorld) continue;
-                    if (!_visibleLayers.Contains(cand.LayerName)) continue;
-
-                    Point sp = WorldToScreen(cand.X, cand.Y);
-                    double d2 = (sp.X - screenPos.X) * (sp.X - screenPos.X) + (sp.Y - screenPos.Y) * (sp.Y - screenPos.Y);
-                    if (d2 < bestDistSq)
-                    {
-                        bestDistSq = d2;
-                        best = cand;
-                    }
+                    if (d2 < bestDistSq) { bestDistSq = d2; best = cand; }
                 }
             }
         }
@@ -656,12 +766,10 @@ public class CadCanvasControl : FrameworkElement
 
     private CadPolylineDrawable? FindNearestDwgPolyline(Point screenPos, double tolerancePx)
     {
-        if (_cadModel == null || !ShowCadUnderlay || _cadModel.Polylines.Count == 0)
-            return null;
+        if (_cadModel == null || !ShowCadUnderlay || _cadModel.Polylines.Count == 0) return null;
 
         double tolWorld = tolerancePx / _scale;
         WorldPoint mw = ScreenToWorld(screenPos);
-
         List<int>? candidateIndices = _cadModel.SpatialGrid?.QueryPolylines(
             mw.X - tolWorld, mw.Y - tolWorld, mw.X + tolWorld, mw.Y + tolWorld);
 
@@ -672,8 +780,7 @@ public class CadCanvasControl : FrameworkElement
         {
             if (poly.IsFilled || poly.Points.Count < 2 || !_visibleLayers.Contains(poly.LayerName)) return;
             if (mw.X < poly.MinX - tolWorld || mw.X > poly.MaxX + tolWorld ||
-                mw.Y < poly.MinY - tolWorld || mw.Y > poly.MaxY + tolWorld)
-                return;
+                mw.Y < poly.MinY - tolWorld || mw.Y > poly.MaxY + tolWorld) return;
 
             int count = poly.Points.Count;
             int segCount = poly.IsClosed ? count : count - 1;
@@ -687,7 +794,6 @@ public class CadCanvasControl : FrameworkElement
                 if (d < minDistPx) minDistPx = d;
             }
 
-            // اولویت ملایم به پلی‌لاین‌های بسته (قطعات ملک)
             double score = poly.IsClosed && poly.Points.Count >= 3 ? minDistPx * 0.85 : minDistPx;
             if (minDistPx <= tolerancePx && score < bestScore)
             {
@@ -697,29 +803,20 @@ public class CadCanvasControl : FrameworkElement
         }
 
         if (candidateIndices != null)
-        {
-            for (int i = 0; i < candidateIndices.Count; i++)
-                Evaluate(_cadModel.Polylines[candidateIndices[i]]);
-        }
+            for (int i = 0; i < candidateIndices.Count; i++) Evaluate(_cadModel.Polylines[candidateIndices[i]]);
         else
-        {
-            for (int i = 0; i < _cadModel.Polylines.Count; i++)
-                Evaluate(_cadModel.Polylines[i]);
-        }
+            for (int i = 0; i < _cadModel.Polylines.Count; i++) Evaluate(_cadModel.Polylines[i]);
 
         return bestPoly;
     }
 
     private static double DistancePointToSegment(Point p, Point a, Point b)
     {
-        double dx = b.X - a.X;
-        double dy = b.Y - a.Y;
+        double dx = b.X - a.X, dy = b.Y - a.Y;
         double lenSq = dx * dx + dy * dy;
-        if (lenSq < 1e-9)
-            return Math.Sqrt((p.X - a.X) * (p.X - a.X) + (p.Y - a.Y) * (p.Y - a.Y));
+        if (lenSq < 1e-9) return Math.Sqrt((p.X - a.X) * (p.X - a.X) + (p.Y - a.Y) * (p.Y - a.Y));
         double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0.0, 1.0);
-        double projX = a.X + t * dx;
-        double projY = a.Y + t * dy;
+        double projX = a.X + t * dx, projY = a.Y + t * dy;
         return Math.Sqrt((p.X - projX) * (p.X - projX) + (p.Y - projY) * (p.Y - projY));
     }
 
@@ -734,11 +831,7 @@ public class CadCanvasControl : FrameworkElement
         {
             Point sp = WorldToScreen(active.Points[i].Easting, active.Points[i].Northing);
             double d2 = (sp.X - screenPos.X) * (sp.X - screenPos.X) + (sp.Y - screenPos.Y) * (sp.Y - screenPos.Y);
-            if (d2 < bestDistSq)
-            {
-                bestDistSq = d2;
-                bestIdx = i;
-            }
+            if (d2 < bestDistSq) { bestDistSq = d2; bestIdx = i; }
         }
         return bestIdx;
     }
@@ -747,10 +840,7 @@ public class CadCanvasControl : FrameworkElement
     {
         if (ToolMode == CanvasToolMode.Ruler && _measurePoints.Count >= 2)
         {
-            double totalDist = 0;
-            double lastDist = 0;
-            double lastAz = 0;
-
+            double totalDist = 0, lastDist = 0, lastAz = 0;
             for (int i = 0; i < _measurePoints.Count - 1; i++)
             {
                 double dx = _measurePoints[i + 1].X - _measurePoints[i].X;
@@ -760,15 +850,12 @@ public class CadCanvasControl : FrameworkElement
                 lastAz = Math.Atan2(dx, dy) * 180.0 / Math.PI;
                 if (lastAz < 0) lastAz += 360.0;
             }
-
             MeasurementUpdated?.Invoke(
-                $"خط‌کش چندنقطه‌ای ({_measurePoints.Count} نقطه): مجموع = {PersianTextHelper.FormatNumber(totalDist, 2, UsePersianDigits)} متر | آخرین ضلع = {PersianTextHelper.FormatNumber(lastDist, 2, UsePersianDigits)} متر | آزیموت = {PersianTextHelper.FormatPlainNumber(lastAz, 1, UsePersianDigits)}°  (Esc = پاک‌سازی)");
+                $"خط‌کش چندنقطه‌ای ({_measurePoints.Count} نقطه): مجموع = {PersianTextHelper.FormatNumber(totalDist, 2, UsePersianDigits)} متر | آخرین ضلع = {PersianTextHelper.FormatNumber(lastDist, 2, UsePersianDigits)} متر | آزیموت = {PersianTextHelper.FormatPlainNumber(lastAz, 1, UsePersianDigits)}°");
         }
         else if (ToolMode == CanvasToolMode.AngleMeasure && _measurePoints.Count == 3)
         {
-            var a = _measurePoints[0];
-            var v = _measurePoints[1];
-            var b = _measurePoints[2];
+            var a = _measurePoints[0]; var v = _measurePoints[1]; var b = _measurePoints[2];
             double v1x = a.X - v.X, v1y = a.Y - v.Y;
             double v2x = b.X - v.X, v2y = b.Y - v.Y;
             double l1 = Math.Sqrt(v1x * v1x + v1y * v1y);
@@ -785,11 +872,9 @@ public class CadCanvasControl : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        double w = ActualWidth;
-        double h = ActualHeight;
+        double w = ActualWidth, h = ActualHeight;
         if (w <= 0 || h <= 0) return;
 
-        // 1. پس‌زمینه بوم CAD
         var bgBrush = IsDarkBackground
             ? new SolidColorBrush(Color.FromRgb(18, 22, 29))
             : new SolidColorBrush(Color.FromRgb(248, 250, 252));
@@ -797,7 +882,7 @@ public class CadCanvasControl : FrameworkElement
 
         DrawSubtleGrid(dc, w, h);
 
-        // 2. رندر نقشه DWG/DXF با کش هوشمند ۶۰ فریم (حرکت و زوم آنی بدون تاخیر)
+        // 1. نقشه DWG با کش ۶۰ فریم
         if (_cadModel != null && ShowCadUnderlay)
         {
             if ((_isPanning || _isDeferringRebuild) && _cadBitmapCache != null && _cacheScale > 1e-9)
@@ -810,15 +895,18 @@ public class CadCanvasControl : FrameworkElement
             }
             else
             {
-                if (_cadCacheDirty || _cadBitmapCache == null)
-                    RebuildCadBitmapCache(w, h);
-
-                if (_cadBitmapCache != null)
-                    dc.DrawImage(_cadBitmapCache, new Rect(0, 0, w, h));
+                if (_cadCacheDirty || _cadBitmapCache == null) RebuildCadBitmapCache(w, h);
+                if (_cadBitmapCache != null) dc.DrawImage(_cadBitmapCache, new Rect(0, 0, w, h));
             }
         }
 
-        // 2.5 هایلایت قطعه زیر موس در حالت انتخاب از DWG
+        // 2. هایلایت ابزار یافتن کاربری (کم‌رنگ کردن بقیه نقشه + برجسته‌سازی تمام قطعات هم‌رنگ در کل نقشه و راهنمای کناری)
+        if (_landUseHighlight != null && _cadModel != null && ShowCadUnderlay)
+        {
+            RenderLandUseHighlight(dc, w, h, _landUseHighlight);
+        }
+
+        // 3. هایلایت قطعه زیر موس در حالت Pick Polyline
         if (ToolMode == CanvasToolMode.PickPolyline && _hoveredPickPolyline != null && _hoveredPickPolyline.Points.Count >= 2)
         {
             var sPts = _hoveredPickPolyline.Points.Select(p => WorldToScreen(p.X, p.Y)).ToList();
@@ -831,38 +919,149 @@ public class CadCanvasControl : FrameworkElement
             geo.Freeze();
             dc.DrawGeometry(
                 _hoveredPickPolyline.IsClosed ? new SolidColorBrush(Color.FromArgb(65, 250, 204, 21)) : null,
-                new Pen(new SolidColorBrush(Color.FromRgb(250, 204, 21)), 3.2),
-                geo);
+                new Pen(new SolidColorBrush(Color.FromRgb(250, 204, 21)), 3.2), geo);
         }
 
-        // 3. رندر چند محدوده / مسیر، نام مالک، حریم/عقب‌نشینی و نواحی تداخل
-        RenderAllSurveyFeatures(dc);
+        // 4. محدوده‌ها و مالکین (با Viewport Culling + LOD برای مقیاس ۱۰۰۰+ محدوده)
+        RenderAllSurveyFeatures(dc, w, h);
 
-        // 3.5 هایلایت نتیجه جستجوی متن DWG
+        // 5. دایمنشن‌های مهندسی (دائمی + پیش‌نمایش زنده)
+        RenderDimensions(dc);
+
+        // 6. پین‌ها و یادداشت‌های نقشه
+        RenderPins(dc);
+
+        // 7. هایلایت نتیجه جستجوی متن DWG
         if (_searchHighlightPoint.HasValue)
         {
             Point sp = WorldToScreen(_searchHighlightPoint.Value.X, _searchHighlightPoint.Value.Y);
-            var ringPen = new Pen(new SolidColorBrush(Color.FromRgb(250, 204, 21)), 2.5);
-            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(55, 250, 204, 21)), ringPen, sp, 18, 18);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(55, 250, 204, 21)),
+                new Pen(new SolidColorBrush(Color.FromRgb(250, 204, 21)), 2.5), sp, 18, 18);
             dc.DrawEllipse(Brushes.OrangeRed, new Pen(Brushes.White, 1.5), sp, 4.5, 4.5);
             if (!string.IsNullOrWhiteSpace(_searchHighlightLabel))
                 DrawBadge(dc, new Point(sp.X, sp.Y - 26), $"🔍 {_searchHighlightLabel}", Color.FromArgb(235, 180, 83, 9), Colors.White, 11.5, FontWeights.Bold);
         }
 
-        // 4. رندر ابزار خط‌کش / زاویه‌سنج
         RenderMeasurementOverlay(dc);
+        if (_activeSnap.HasValue) RenderSnapIndicator(dc, _activeSnap.Value);
 
-        // 5. نشانگر Object Snap زنده
-        if (_activeSnap.HasValue)
-            RenderSnapIndicator(dc, _activeSnap.Value);
-
-        // 6. پیام راهنما در صورت خالی بودن صفحه
         bool anyPoints = _features.Any(f => f.Points.Count > 0);
-        if ((_cadModel == null || !_cadModel.HasGeometry) && !anyPoints)
+        if ((_cadModel == null || !_cadModel.HasGeometry) && !anyPoints && _pins.Count == 0)
         {
             var hintColor = IsDarkBackground ? Color.FromRgb(140, 155, 175) : Color.FromRgb(100, 116, 139);
             var ft = CreateFormattedText("برای شروع، یک فایل DWG / DXF باز کنید یا مختصات UTM / Lat-Lon وارد نمایید", 14, hintColor, FontWeights.Medium);
             dc.DrawText(ft, new Point((w - ft.Width) * 0.5, (h - ft.Height) * 0.5));
+        }
+    }
+
+    private void RenderLandUseHighlight(DrawingContext dc, double w, double h, LandUseMatchInfo info)
+    {
+        // پرده ملایم برای برجسته‌شدن قطعات هم‌کاربری و کادر راهنمای کناری
+        dc.DrawRectangle(new SolidColorBrush(IsDarkBackground ? Color.FromArgb(145, 8, 12, 20) : Color.FromArgb(150, 255, 255, 255)),
+            null, new Rect(0, 0, w, h));
+
+        WorldPoint tl = ScreenToWorld(new Point(-30, -30));
+        WorldPoint br = ScreenToWorld(new Point(w + 30, h + 30));
+        double vMinX = Math.Min(tl.X, br.X), vMaxX = Math.Max(tl.X, br.X);
+        double vMinY = Math.Min(tl.Y, br.Y), vMaxY = Math.Max(tl.Y, br.Y);
+
+        var fillBrush = new SolidColorBrush(Color.FromArgb(235, info.Color.R, info.Color.G, info.Color.B));
+        fillBrush.Freeze();
+        var glowPen = new Pen(new SolidColorBrush(Color.FromRgb(250, 204, 21)), 2.2);
+        glowPen.Freeze();
+
+        var hIndices = _cadModel!.SpatialGrid?.QueryHatches(vMinX, vMinY, vMaxX, vMaxY);
+        int hCount = hIndices?.Count ?? _cadModel.Hatches.Count;
+
+        for (int i = 0; i < hCount; i++)
+        {
+            var hatch = _cadModel.Hatches[hIndices != null ? hIndices[i] : i];
+            if (!_visibleLayers.Contains(hatch.LayerName) || hatch.Loops.Count == 0) continue;
+            if (!IsMatchingLandUseColor(hatch.Color, info.Color)) continue;
+            if (hatch.MaxX < vMinX || hatch.MinX > vMaxX || hatch.MaxY < vMinY || hatch.MinY > vMaxY) continue;
+
+            var geo = new StreamGeometry { FillRule = FillRule.EvenOdd };
+            bool hasLoop = false;
+            using (var ctx = geo.Open())
+            {
+                foreach (var loop in hatch.Loops)
+                {
+                    if (loop.Count < 3) continue;
+                    var sPts = new Point[loop.Count];
+                    for (int k = 0; k < loop.Count; k++) sPts[k] = WorldToScreen(loop[k].X, loop[k].Y);
+                    ctx.BeginFigure(sPts[0], true, true);
+                    ctx.PolyLineTo(sPts.Skip(1).ToArray(), true, false);
+                    hasLoop = true;
+                }
+            }
+            if (!hasLoop) continue;
+            geo.Freeze();
+            dc.DrawGeometry(fillBrush, glowPen, geo);
+        }
+    }
+
+    private void RenderDimensions(DrawingContext dc)
+    {
+        foreach (var d in _dimensions)
+            DrawSingleDimension(dc, new WorldPoint(d.X1, d.Y1), new WorldPoint(d.X2, d.Y2), d.OffsetDistance, ParseHexColor(d.ColorHex, Color.FromRgb(34, 197, 94)));
+
+        if (ToolMode == CanvasToolMode.Dimension && _dimTempPoints.Count >= 1 && _hasMousePosition)
+        {
+            WorldPoint cur = _activeSnap.HasValue ? new WorldPoint(_activeSnap.Value.X, _activeSnap.Value.Y) : ScreenToWorld(_currentMouseScreen);
+            if (_dimTempPoints.Count == 1)
+            {
+                Point p1 = WorldToScreen(_dimTempPoints[0].X, _dimTempPoints[0].Y);
+                Point p2 = WorldToScreen(cur.X, cur.Y);
+                var dashed = new Pen(Brushes.LimeGreen, 1.8) { DashStyle = DashStyles.Dash };
+                dc.DrawLine(dashed, p1, p2);
+            }
+            else if (_dimTempPoints.Count == 2)
+            {
+                double off = ComputeSignedOffset(_dimTempPoints[0], _dimTempPoints[1], cur);
+                DrawSingleDimension(dc, _dimTempPoints[0], _dimTempPoints[1], off, Color.FromRgb(250, 204, 21));
+            }
+        }
+    }
+
+    private void DrawSingleDimension(DrawingContext dc, WorldPoint p1, WorldPoint p2, double offsetWorld, Color color)
+    {
+        double dx = p2.X - p1.X, dy = p2.Y - p1.Y;
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        if (dist < 1e-6) return;
+
+        double nx = -dy / dist, ny = dx / dist;
+        var o1 = new WorldPoint(p1.X + nx * offsetWorld, p1.Y + ny * offsetWorld);
+        var o2 = new WorldPoint(p2.X + nx * offsetWorld, p2.Y + ny * offsetWorld);
+
+        Point sp1 = WorldToScreen(p1.X, p1.Y);
+        Point sp2 = WorldToScreen(p2.X, p2.Y);
+        Point so1 = WorldToScreen(o1.X, o1.Y);
+        Point so2 = WorldToScreen(o2.X, o2.Y);
+
+        var extPen = new Pen(new SolidColorBrush(Color.FromArgb(180, color.R, color.G, color.B)), 1.2) { DashStyle = DashStyles.Dot };
+        var mainPen = new Pen(new SolidColorBrush(color), 2.0);
+        dc.DrawLine(extPen, sp1, so1);
+        dc.DrawLine(extPen, sp2, so2);
+        dc.DrawLine(mainPen, so1, so2);
+
+        // تیک‌های مهندسی دو سر خط اندازه
+        dc.DrawEllipse(new SolidColorBrush(color), new Pen(Brushes.White, 1.0), so1, 3.5, 3.5);
+        dc.DrawEllipse(new SolidColorBrush(color), new Pen(Brushes.White, 1.0), so2, 3.5, 3.5);
+
+        Point mid = new((so1.X + so2.X) * 0.5, (so1.Y + so2.Y) * 0.5);
+        DrawBadge(dc, mid, $"{PersianTextHelper.FormatNumber(dist, 2, UsePersianDigits)} m",
+            Color.FromArgb(230, 15, 23, 42), color, 11.0, FontWeights.Bold, color);
+    }
+
+    private void RenderPins(DrawingContext dc)
+    {
+        foreach (var pin in _pins)
+        {
+            Point sp = WorldToScreen(pin.Easting, pin.Northing);
+            Color c = ParseHexColor(pin.ColorHex, Color.FromRgb(245, 158, 11));
+            dc.DrawEllipse(new SolidColorBrush(c), new Pen(Brushes.White, 2.0), sp, 6.5, 6.5);
+            string label = string.IsNullOrWhiteSpace(pin.Note) ? $"📌 {pin.Title}" : $"📌 {pin.Title} — {pin.Note}";
+            DrawBadge(dc, new Point(sp.X, sp.Y - 22), label, Color.FromArgb(230, 30, 41, 59), Colors.White, 11.0, FontWeights.SemiBold, c);
         }
     }
 
@@ -873,23 +1072,16 @@ public class CadCanvasControl : FrameworkElement
         int pxH = Math.Max(1, (int)Math.Ceiling(h * dpi.DpiScaleY));
 
         var dv = new DrawingVisual();
-        using (var vdc = dv.RenderOpen())
-        {
-            RenderCadEntities(vdc, w, h);
-        }
+        using (var vdc = dv.RenderOpen()) RenderCadEntities(vdc, w, h);
 
         var rtb = new RenderTargetBitmap(pxW, pxH, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
         rtb.Render(dv);
         rtb.Freeze();
 
         _cadBitmapCache = rtb;
-        _cacheOriginX = _originX;
-        _cacheOriginY = _originY;
-        _cachePanX = _panOffsetX;
-        _cachePanY = _panOffsetY;
-        _cacheScale = _scale;
-        _cacheWidth = w;
-        _cacheHeight = h;
+        _cacheOriginX = _originX; _cacheOriginY = _originY;
+        _cachePanX = _panOffsetX; _cachePanY = _panOffsetY;
+        _cacheScale = _scale; _cacheWidth = w; _cacheHeight = h;
         _cadCacheDirty = false;
     }
 
@@ -898,36 +1090,23 @@ public class CadCanvasControl : FrameworkElement
         var gridColor = IsDarkBackground ? Color.FromArgb(26, 148, 163, 184) : Color.FromArgb(30, 100, 116, 139);
         var pen = new Pen(new SolidColorBrush(gridColor), 0.7);
         pen.Freeze();
-
         double stepPx = 60.0;
-        for (double x = _panOffsetX % stepPx; x < w; x += stepPx)
-            dc.DrawLine(pen, new Point(x, 0), new Point(x, h));
-        for (double y = _panOffsetY % stepPx; y < h; y += stepPx)
-            dc.DrawLine(pen, new Point(0, y), new Point(w, y));
+        for (double x = _panOffsetX % stepPx; x < w; x += stepPx) dc.DrawLine(pen, new Point(x, 0), new Point(x, h));
+        for (double y = _panOffsetY % stepPx; y < h; y += stepPx) dc.DrawLine(pen, new Point(0, y), new Point(w, y));
     }
 
     private Pen GetCachedPen(RgbColor rgb, bool isDefaultWhite, CadLinePattern pattern = CadLinePattern.Solid)
     {
-        if (_cachedThemeIsDark != IsDarkBackground)
-        {
-            _penCache.Clear();
-            _fillCache.Clear();
-            _cachedThemeIsDark = IsDarkBackground;
-        }
-
+        if (_cachedThemeIsDark != IsDarkBackground) { _penCache.Clear(); _fillCache.Clear(); _cachedThemeIsDark = IsDarkBackground; }
         Color c = ResolveThemeColor(rgb, isDefaultWhite);
         ulong key = ((ulong)pattern << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
         if (!_penCache.TryGetValue(key, out var pen))
         {
-            var brush = new SolidColorBrush(c);
-            brush.Freeze();
+            var brush = new SolidColorBrush(c); brush.Freeze();
             pen = new Pen(brush, 1.0);
-            if (pattern == CadLinePattern.Dashed)
-                pen.DashStyle = new DashStyle(new double[] { 6, 4 }, 0);
-            else if (pattern == CadLinePattern.DashDot)
-                pen.DashStyle = new DashStyle(new double[] { 8, 3, 2, 3 }, 0);
-            else if (pattern == CadLinePattern.Dotted)
-                pen.DashStyle = new DashStyle(new double[] { 1.5, 3 }, 0);
+            if (pattern == CadLinePattern.Dashed) pen.DashStyle = new DashStyle(new double[] { 6, 4 }, 0);
+            else if (pattern == CadLinePattern.DashDot) pen.DashStyle = new DashStyle(new double[] { 8, 3, 2, 3 }, 0);
+            else if (pattern == CadLinePattern.Dotted) pen.DashStyle = new DashStyle(new double[] { 1.5, 3 }, 0);
             pen.Freeze();
             _penCache[key] = pen;
         }
@@ -936,38 +1115,19 @@ public class CadCanvasControl : FrameworkElement
 
     private Brush GetCachedFillBrush(RgbColor rgb, bool isDefaultWhite, bool isSolid = true)
     {
-        if (_cachedThemeIsDark != IsDarkBackground)
-        {
-            _penCache.Clear();
-            _fillCache.Clear();
-            _cachedThemeIsDark = IsDarkBackground;
-        }
-
+        if (_cachedThemeIsDark != IsDarkBackground) { _penCache.Clear(); _fillCache.Clear(); _cachedThemeIsDark = IsDarkBackground; }
         Color c = ResolveThemeColor(rgb, isDefaultWhite);
         ulong key = ((ulong)(isSolid ? 1 : 0) << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
         if (!_fillCache.TryGetValue(key, out var brush))
         {
-            if (isSolid)
-            {
-                brush = new SolidColorBrush(Color.FromArgb(230, c.R, c.G, c.B));
-            }
+            if (isSolid) brush = new SolidColorBrush(Color.FromArgb(230, c.R, c.G, c.B));
             else
             {
                 var dg = new DrawingGroup();
-                dg.Children.Add(new GeometryDrawing(
-                    new SolidColorBrush(Color.FromArgb(105, c.R, c.G, c.B)), null,
-                    new RectangleGeometry(new Rect(0, 0, 8, 8))));
-                dg.Children.Add(new GeometryDrawing(
-                    null, new Pen(new SolidColorBrush(Color.FromArgb(215, c.R, c.G, c.B)), 1.0),
-                    new LineGeometry(new Point(0, 8), new Point(8, 0))));
+                dg.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(105, c.R, c.G, c.B)), null, new RectangleGeometry(new Rect(0, 0, 8, 8))));
+                dg.Children.Add(new GeometryDrawing(null, new Pen(new SolidColorBrush(Color.FromArgb(215, c.R, c.G, c.B)), 1.0), new LineGeometry(new Point(0, 8), new Point(8, 0))));
                 dg.Freeze();
-
-                brush = new DrawingBrush(dg)
-                {
-                    TileMode = TileMode.Tile,
-                    Viewport = new Rect(0, 0, 8, 8),
-                    ViewportUnits = BrushMappingMode.Absolute
-                };
+                brush = new DrawingBrush(dg) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 8, 8), ViewportUnits = BrushMappingMode.Absolute };
             }
             brush.Freeze();
             _fillCache[key] = brush;
@@ -978,17 +1138,12 @@ public class CadCanvasControl : FrameworkElement
     private void RenderCadEntities(DrawingContext dc, double w, double h)
     {
         if (_cadModel == null) return;
-
-        // محدوده جهان در کادر فعلی صفحه برای حذف آنی المان‌های خارج کادر
         WorldPoint tl = ScreenToWorld(new Point(-40, -40));
         WorldPoint br = ScreenToWorld(new Point(w + 40, h + 40));
-        double viewMinX = Math.Min(tl.X, br.X);
-        double viewMaxX = Math.Max(tl.X, br.X);
-        double viewMinY = Math.Min(tl.Y, br.Y);
-        double viewMaxY = Math.Max(tl.Y, br.Y);
-        double minWorldLod = 1.1 / Math.Max(1e-9, _scale); // حذف جزئیات زیر 1.1 پیکسل (LOD)
+        double viewMinX = Math.Min(tl.X, br.X), viewMaxX = Math.Max(tl.X, br.X);
+        double viewMinY = Math.Min(tl.Y, br.Y), viewMaxY = Math.Max(tl.Y, br.Y);
+        double minWorldLod = 1.1 / Math.Max(1e-9, _scale);
 
-        // 1. هاشورها (با Spatial Grid)
         List<int>? hatchIndices = _cadModel.SpatialGrid?.QueryHatches(viewMinX, viewMinY, viewMaxX, viewMaxY);
         int hCount = hatchIndices?.Count ?? _cadModel.Hatches.Count;
         for (int idx = 0; idx < hCount; idx++)
@@ -1006,9 +1161,7 @@ public class CadCanvasControl : FrameworkElement
                 {
                     if (loop.Count < 3) continue;
                     var sPts = new Point[loop.Count];
-                    for (int i = 0; i < loop.Count; i++)
-                        sPts[i] = WorldToScreen(loop[i].X, loop[i].Y);
-
+                    for (int i = 0; i < loop.Count; i++) sPts[i] = WorldToScreen(loop[i].X, loop[i].Y);
                     ctx.BeginFigure(sPts[0], isFilled: true, isClosed: true);
                     ctx.PolyLineTo(sPts.Skip(1).ToArray(), isStroked: false, isSmoothJoin: false);
                     hasLoop = true;
@@ -1019,10 +1172,8 @@ public class CadCanvasControl : FrameworkElement
             dc.DrawGeometry(GetCachedFillBrush(hatch.Color, hatch.IsDefaultWhite, hatch.IsSolid), null, geo);
         }
 
-        // 2. خطوط و پلی‌لاین‌ها (با Spatial Grid + LOD در ۲ گذر: پرشده زیر خطوط)
         List<int>? polyIndices = _cadModel.SpatialGrid?.QueryPolylines(viewMinX, viewMinY, viewMaxX, viewMaxY);
         int pCount = polyIndices?.Count ?? _cadModel.Polylines.Count;
-
         for (int pass = 0; pass < 2; pass++)
         {
             bool drawFilledPass = (pass == 0);
@@ -1031,23 +1182,20 @@ public class CadCanvasControl : FrameworkElement
                 var poly = _cadModel.Polylines[polyIndices != null ? polyIndices[idx] : idx];
                 if (poly.IsFilled != drawFilledPass) continue;
                 if (poly.Points.Count < 2 || !_visibleLayers.Contains(poly.LayerName)) continue;
-
-                // حذف سریع خارج کادر و جزئیات زیر 1 پیکسل
                 if (poly.MaxX < viewMinX || poly.MinX > viewMaxX || poly.MaxY < viewMinY || poly.MinY > viewMaxY) continue;
                 if ((poly.MaxX - poly.MinX) < minWorldLod && (poly.MaxY - poly.MinY) < minWorldLod) continue;
 
                 int nPts = poly.Points.Count;
                 if (nPts == 2 && !poly.IsFilled && poly.WorldWidth <= 0)
                 {
-                    Point p0 = WorldToScreen(poly.Points[0].X, poly.Points[0].Y);
-                    Point p1 = WorldToScreen(poly.Points[1].X, poly.Points[1].Y);
-                    dc.DrawLine(GetCachedPen(poly.Color, poly.IsDefaultWhite, poly.LinePattern), p0, p1);
+                    dc.DrawLine(GetCachedPen(poly.Color, poly.IsDefaultWhite, poly.LinePattern),
+                        WorldToScreen(poly.Points[0].X, poly.Points[0].Y),
+                        WorldToScreen(poly.Points[1].X, poly.Points[1].Y));
                     continue;
                 }
 
                 var screenPts = new Point[nPts];
-                for (int i = 0; i < nPts; i++)
-                    screenPts[i] = WorldToScreen(poly.Points[i].X, poly.Points[i].Y);
+                for (int i = 0; i < nPts; i++) screenPts[i] = WorldToScreen(poly.Points[i].X, poly.Points[i].Y);
 
                 var geo = new StreamGeometry();
                 using (var ctx = geo.Open())
@@ -1065,9 +1213,7 @@ public class CadCanvasControl : FrameworkElement
                     Color c = ResolveThemeColor(poly.Color, poly.IsDefaultWhite);
                     var widePen = new Pen(new SolidColorBrush(Color.FromArgb(220, c.R, c.G, c.B)), pxWidth)
                     {
-                        StartLineCap = PenLineCap.Round,
-                        EndLineCap = PenLineCap.Round,
-                        LineJoin = PenLineJoin.Round
+                        StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round
                     };
                     widePen.Freeze();
                     dc.DrawGeometry(null, widePen, geo);
@@ -1077,7 +1223,6 @@ public class CadCanvasControl : FrameworkElement
             }
         }
 
-        // 3. دایره‌ها
         for (int i = 0; i < _cadModel.Circles.Count; i++)
         {
             var circle = _cadModel.Circles[i];
@@ -1086,11 +1231,9 @@ public class CadCanvasControl : FrameworkElement
                 circle.CenterY + circle.Radius < viewMinY || circle.CenterY - circle.Radius > viewMaxY) continue;
             double r = circle.Radius * _scale;
             if (r < 0.7) continue;
-            Point c = WorldToScreen(circle.CenterX, circle.CenterY);
-            dc.DrawEllipse(null, GetCachedPen(circle.Color, circle.IsDefaultWhite), c, r, r);
+            dc.DrawEllipse(null, GetCachedPen(circle.Color, circle.IsDefaultWhite), WorldToScreen(circle.CenterX, circle.CenterY), r, r);
         }
 
-        // 4. متون
         for (int i = 0; i < _cadModel.Texts.Count; i++)
         {
             var txt = _cadModel.Texts[i];
@@ -1102,7 +1245,6 @@ public class CadCanvasControl : FrameworkElement
             Point p = WorldToScreen(txt.X, txt.Y);
             Color c = ResolveThemeColor(txt.Color, txt.IsDefaultWhite);
             var ft = CreateFormattedText(txt.CleanedText, Math.Clamp(pxHeight, 7.0, 48.0), c, FontWeights.Normal);
-
             double drawX = txt.HorizontalAlign switch
             {
                 CadTextAlign.Right => p.X - ft.Width,
@@ -1117,17 +1259,19 @@ public class CadCanvasControl : FrameworkElement
                 dc.Pop();
             }
             else
-            {
                 dc.DrawText(ft, new Point(drawX, p.Y - ft.Height));
-            }
         }
     }
 
-    private void RenderAllSurveyFeatures(DrawingContext dc)
+    private void RenderAllSurveyFeatures(DrawingContext dc, double w, double h)
     {
         if (_features.Count == 0) return;
 
-        // ابتدا محدوده‌های غیرفعال و در نهایت محدوده فعال (تا همیشه روی بقیه دیده شود)
+        WorldPoint tl = ScreenToWorld(new Point(-50, -50));
+        WorldPoint br = ScreenToWorld(new Point(w + 50, h + 50));
+        double viewMinX = Math.Min(tl.X, br.X), viewMaxX = Math.Max(tl.X, br.X);
+        double viewMinY = Math.Min(tl.Y, br.Y), viewMaxY = Math.Max(tl.Y, br.Y);
+
         var ordered = _features
             .Where(f => f.IsVisible && f.Points.Count > 0)
             .OrderBy(f => f.Id == _activeFeatureId ? 1 : 0)
@@ -1136,10 +1280,15 @@ public class CadCanvasControl : FrameworkElement
         foreach (var feat in ordered)
         {
             bool isActive = feat.Id == _activeFeatureId;
+
+            // حذف آنی محدوده‌های خارج از کادر فعلی (Viewport Culling برای ۱۰۰۰+ محدوده)
+            if (!isActive && feat.HasBounds &&
+                (feat.MaxX < viewMinX || feat.MinX > viewMaxX || feat.MaxY < viewMinY || feat.MinY > viewMaxY))
+                continue;
+
             Color featColor = ParseHexColor(feat.ColorHex, Color.FromRgb(56, 189, 248));
             var metrics = feat.Metrics;
 
-            // الف) رسم حریم / عقب‌نشینی (Offset / Buffer) در زیر محدوده اصلی
             if (feat.OffsetPolygon.Count >= 3)
             {
                 var offScreen = feat.OffsetPolygon.Select(wp => WorldToScreen(wp.X, wp.Y)).ToList();
@@ -1160,7 +1309,6 @@ public class CadCanvasControl : FrameworkElement
 
             var screenPts = feat.Points.Select(p => WorldToScreen(p.Easting, p.Northing)).ToList();
 
-            // ب) چندضلعی یا مسیر اصلی
             if (screenPts.Count >= 2)
             {
                 var geo = new StreamGeometry();
@@ -1180,15 +1328,14 @@ public class CadCanvasControl : FrameworkElement
                 dc.DrawGeometry(fill, pen, geo);
             }
 
-            // ج) برچسب طول اضلاع و زوایای داخلی (فقط برای محدوده فعال جهت جلوگیری از شلوغی)
             if (isActive && ShowEdgeDistances && metrics.Edges.Count > 0)
             {
                 foreach (var edge in metrics.Edges)
                 {
                     Point mid = WorldToScreen(edge.MidX, edge.MidY);
                     double len = UseGroundMeasurements ? edge.GroundLengthMeters : edge.PlanarLengthMeters;
-                    string label = $"{PersianTextHelper.FormatNumber(len, 2, UsePersianDigits)} m";
-                    DrawBadge(dc, mid, label, Color.FromArgb(225, 15, 23, 42), Color.FromRgb(250, 204, 21), 11.5);
+                    DrawBadge(dc, mid, $"{PersianTextHelper.FormatNumber(len, 2, UsePersianDigits)} m",
+                        Color.FromArgb(225, 15, 23, 42), Color.FromRgb(250, 204, 21), 11.5);
                 }
             }
 
@@ -1197,54 +1344,49 @@ public class CadCanvasControl : FrameworkElement
                 foreach (var ca in metrics.CornerAngles)
                 {
                     Point p = WorldToScreen(ca.X, ca.Y);
-                    string angTxt = $"{PersianTextHelper.FormatPlainNumber(ca.InteriorAngleDegrees, 1, UsePersianDigits)}°";
-                    DrawBadge(dc, new Point(p.X, p.Y + 20), angTxt, Color.FromArgb(190, 30, 41, 59), Color.FromRgb(167, 243, 208), 10);
+                    DrawBadge(dc, new Point(p.X, p.Y + 20), $"{PersianTextHelper.FormatPlainNumber(ca.InteriorAngleDegrees, 1, UsePersianDigits)}°",
+                        Color.FromArgb(190, 30, 41, 59), Color.FromRgb(167, 243, 208), 10);
                 }
             }
 
-            // د) برچسب نام مالک + مساحت یا طول مسیر در مرکز هر محدوده
-            if (feat.Points.Count >= 2)
+            // نمایش نام مالک + مساحت (با LOD برای جلوگیری از شلوغی هنگام زوم‌آوت روی ۱۰۰۰ ملک)
+            double pxSpan = feat.HasBounds ? Math.Max(feat.MaxX - feat.MinX, feat.MaxY - feat.MinY) * _scale : 100.0;
+            if (feat.Points.Count >= 2 && (isActive || pxSpan >= 28.0))
             {
                 Point center = WorldToScreen(metrics.CentroidX, metrics.CentroidY);
-                string badgeText;
-                if (metrics.IsPolygonClosed)
-                {
-                    double area = UseGroundMeasurements ? metrics.GroundAreaSqMeters : metrics.PlanarAreaSqMeters;
-                    badgeText = $"{feat.Name} | {PersianTextHelper.FormatNumber(area, 2, UsePersianDigits)} m²";
-                }
-                else
-                {
-                    double len = UseGroundMeasurements ? metrics.GroundPerimeterMeters : metrics.PlanarPerimeterMeters;
-                    badgeText = $"{feat.Name} | {PersianTextHelper.FormatNumber(len, 2, UsePersianDigits)} m";
-                }
+                string ownerTitle = feat.EffectiveOwnerName;
+                string badgeText = metrics.IsPolygonClosed
+                    ? $"{ownerTitle} | {PersianTextHelper.FormatNumber(UseGroundMeasurements ? metrics.GroundAreaSqMeters : metrics.PlanarAreaSqMeters, 2, UsePersianDigits)} m²"
+                    : $"{ownerTitle} | {PersianTextHelper.FormatNumber(UseGroundMeasurements ? metrics.GroundPerimeterMeters : metrics.PlanarPerimeterMeters, 2, UsePersianDigits)} m";
 
-                Color badgeBg = Color.FromArgb(isActive ? (byte)238 : (byte)205, (byte)(featColor.R * 0.45), (byte)(featColor.G * 0.45), (byte)(featColor.B * 0.45));
-                DrawBadge(dc, center, badgeText, badgeBg, Colors.White, isActive ? 12.5 : 11.0, FontWeights.Bold, featColor);
+                Color badgeBg = Color.FromArgb(isActive ? (byte)238 : (byte)200, (byte)(featColor.R * 0.45), (byte)(featColor.G * 0.45), (byte)(featColor.B * 0.45));
+                DrawBadge(dc, center, badgeText, badgeBg, Colors.White, isActive ? 12.5 : 10.5, FontWeights.Bold, featColor);
             }
 
-            // هـ) نقاط گوشه
-            for (int i = 0; i < feat.Points.Count; i++)
+            if (isActive)
             {
-                Point sp = screenPts[i];
-                if (isActive)
+                for (int i = 0; i < feat.Points.Count; i++)
                 {
+                    Point sp = screenPts[i];
                     bool isSelected = i == SelectedPointIndex;
                     double r = isSelected ? 7.5 : 5.5;
-                    var markerFill = isSelected ? Brushes.OrangeRed : new SolidColorBrush(Color.FromRgb(244, 63, 94));
-                    dc.DrawEllipse(markerFill, new Pen(Brushes.White, 2.0), sp, r, r);
+                    dc.DrawEllipse(isSelected ? Brushes.OrangeRed : new SolidColorBrush(Color.FromRgb(244, 63, 94)),
+                        new Pen(Brushes.White, 2.0), sp, r, r);
 
                     DrawBadge(dc, new Point(sp.X + 18, sp.Y - 18), feat.Points[i].Label,
                         isSelected ? Color.FromRgb(234, 88, 12) : Color.FromRgb(30, 41, 59),
                         Colors.White, 12.0, FontWeights.Bold);
                 }
-                else
-                {
-                    dc.DrawEllipse(new SolidColorBrush(featColor), new Pen(Brushes.White, 1.2), sp, 3.8, 3.8);
-                }
+            }
+            else if (pxSpan >= 20.0)
+            {
+                var dotBrush = new SolidColorBrush(featColor); dotBrush.Freeze();
+                var dotPen = new Pen(Brushes.White, 1.0); dotPen.Freeze();
+                for (int i = 0; i < screenPts.Count; i++)
+                    dc.DrawEllipse(dotBrush, dotPen, screenPts[i], 3.2, 3.2);
             }
         }
 
-        // و) رندر نواحی همپوشانی (تداخل املاک) با هاشور قرمز هشدار
         if (_overlaps.Count > 0)
         {
             var hatchBrush = CreateRedOverlapHatchBrush();
@@ -1278,30 +1420,17 @@ public class CadCanvasControl : FrameworkElement
     private static Brush CreateRedOverlapHatchBrush()
     {
         var dg = new DrawingGroup();
-        dg.Children.Add(new GeometryDrawing(
-            new SolidColorBrush(Color.FromArgb(85, 220, 38, 38)), null,
-            new RectangleGeometry(new Rect(0, 0, 8, 8))));
-        dg.Children.Add(new GeometryDrawing(
-            null, new Pen(new SolidColorBrush(Color.FromArgb(220, 248, 113, 113)), 1.3),
-            new LineGeometry(new Point(0, 8), new Point(8, 0))));
+        dg.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(85, 220, 38, 38)), null, new RectangleGeometry(new Rect(0, 0, 8, 8))));
+        dg.Children.Add(new GeometryDrawing(null, new Pen(new SolidColorBrush(Color.FromArgb(220, 248, 113, 113)), 1.3), new LineGeometry(new Point(0, 8), new Point(8, 0))));
         dg.Freeze();
-        var br = new DrawingBrush(dg)
-        {
-            TileMode = TileMode.Tile,
-            Viewport = new Rect(0, 0, 8, 8),
-            ViewportUnits = BrushMappingMode.Absolute
-        };
+        var br = new DrawingBrush(dg) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 8, 8), ViewportUnits = BrushMappingMode.Absolute };
         br.Freeze();
         return br;
     }
 
     private static Color ParseHexColor(string? hex, Color fallback)
     {
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(hex))
-                return (Color)ColorConverter.ConvertFromString(hex);
-        }
+        try { if (!string.IsNullOrWhiteSpace(hex)) return (Color)ColorConverter.ConvertFromString(hex); }
         catch { }
         return fallback;
     }
@@ -1309,17 +1438,12 @@ public class CadCanvasControl : FrameworkElement
     private void RenderMeasurementOverlay(DrawingContext dc)
     {
         if (_measurePoints.Count == 0) return;
-
-        var pen = new Pen(new SolidColorBrush(Color.FromRgb(34, 197, 94)), 2.2)
-        {
-            DashStyle = DashStyles.Dash
-        };
-
+        var pen = new Pen(new SolidColorBrush(Color.FromRgb(34, 197, 94)), 2.2) { DashStyle = DashStyles.Dash };
         var screenPts = _measurePoints.Select(p => WorldToScreen(p.X, p.Y)).ToList();
+
         for (int i = 0; i < screenPts.Count - 1; i++)
         {
             dc.DrawLine(pen, screenPts[i], screenPts[i + 1]);
-
             if (ToolMode == CanvasToolMode.Ruler)
             {
                 double dx = _measurePoints[i + 1].X - _measurePoints[i].X;
@@ -1347,12 +1471,9 @@ public class CadCanvasControl : FrameworkElement
     {
         Point sp = WorldToScreen(snap.X, snap.Y);
         var pen = new Pen(new SolidColorBrush(Color.FromRgb(250, 204, 21)), 2.0);
-
         switch (snap.Kind)
         {
-            case SnapPointKind.Center:
-                dc.DrawEllipse(null, pen, sp, 7, 7);
-                break;
+            case SnapPointKind.Center: dc.DrawEllipse(null, pen, sp, 7, 7); break;
             case SnapPointKind.Midpoint:
                 var tri = new StreamGeometry();
                 using (var ctx = tri.Open())
@@ -1364,9 +1485,7 @@ public class CadCanvasControl : FrameworkElement
                 tri.Freeze();
                 dc.DrawGeometry(null, pen, tri);
                 break;
-            default:
-                dc.DrawRectangle(null, pen, new Rect(sp.X - 6, sp.Y - 6, 12, 12));
-                break;
+            default: dc.DrawRectangle(null, pen, new Rect(sp.X - 6, sp.Y - 6, 12, 12)); break;
         }
     }
 
@@ -1390,12 +1509,8 @@ public class CadCanvasControl : FrameworkElement
 
     private Color ResolveThemeColor(RgbColor rgb, bool isDefaultWhite)
     {
-        if (isDefaultWhite)
-            return IsDarkBackground ? Color.FromRgb(235, 240, 248) : Color.FromRgb(20, 24, 31);
-
-        if (!IsDarkBackground && rgb.R > 225 && rgb.G > 225 && rgb.B > 225)
-            return Color.FromRgb(40, 48, 60);
-
+        if (isDefaultWhite) return IsDarkBackground ? Color.FromRgb(235, 240, 248) : Color.FromRgb(20, 24, 31);
+        if (!IsDarkBackground && rgb.R > 225 && rgb.G > 225 && rgb.B > 225) return Color.FromRgb(40, 48, 60);
         return Color.FromRgb(rgb.R, rgb.G, rgb.B);
     }
 }

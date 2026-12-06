@@ -41,7 +41,9 @@ public static class OfficialPrintService
         double fallbackLat = 25.135843248135032,
         double fallbackLon = 61.18867633933179,
         IReadOnlyList<SurveyFeature>? featuresToPrint = null,
-        IReadOnlyList<FeatureOverlapInfo>? overlaps = null)
+        IReadOnlyList<FeatureOverlapInfo>? overlaps = null,
+        IReadOnlyList<CadDimensionItem>? dimensions = null,
+        IReadOnlyList<MapAnnotationPin>? pins = null)
     {
         bool isMultiMode = settings.PrintAllVisibleFeatures && featuresToPrint != null && featuresToPrint.Count > 1;
         var activePrintFeatures = (featuresToPrint != null && featuresToPrint.Count > 0)
@@ -117,7 +119,7 @@ public static class OfficialPrintService
             bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
         }
 
-        UIElement mapArea = BuildMapsArea(cadModel, activePrintFeatures, printOverlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon);
+        UIElement mapArea = BuildMapsArea(cadModel, activePrintFeatures, printOverlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, dimensions, pins);
         UIElement tablesPanel = isMultiMode
             ? BuildMultiFeatureSummaryPanel(activePrintFeatures, printOverlaps, settings, persianDigits)
             : BuildTablesPanel(points, metrics, settings, persianDigits, activePrintFeatures.FirstOrDefault());
@@ -148,6 +150,18 @@ public static class OfficialPrintService
         outerFrame.Child = innerFrame;
         root.Children.Add(outerFrame);
 
+        // پاورقی ثابت و ظریف توسعه‌دهنده در گوشه پایین صفحه
+        var devCredit = new TextBlock
+        {
+            Text = "توسعه یافته توسط شهرداری بریس",
+            FontSize = 7.8,
+            Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139)),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(margin + 4, 0, margin + 4, 9)
+        };
+        root.Children.Add(devCredit);
+
         root.Measure(pageSize);
         root.Arrange(new Rect(new Point(0, 0), pageSize));
         root.UpdateLayout();
@@ -165,7 +179,9 @@ public static class OfficialPrintService
         int activeZone,
         bool activeNorthern,
         double fallbackLat,
-        double fallbackLon)
+        double fallbackLon,
+        IReadOnlyList<CadDimensionItem>? dimensions,
+        IReadOnlyList<MapAnnotationPin>? pins)
     {
         PrintMapMode effectiveMode = settings.MapMode;
         if (effectiveMode == PrintMapMode.BothSideBySide && (cadModel == null || !cadModel.HasGeometry) && !settings.IncludeDwgUnderlay)
@@ -205,13 +221,13 @@ public static class OfficialPrintService
 
         if (effectiveMode == PrintMapMode.CadOnly)
         {
-            return WrapMap(new PrintCadMapElement(cadModel, features, overlaps, isMultiMode, settings, persianDigits), "نقشه کدی (CAD / UTM)");
+            return WrapMap(new PrintCadMapElement(cadModel, features, overlaps, isMultiMode, settings, persianDigits, dimensions, pins), "نقشه کدی (CAD / UTM)");
         }
 
         if (effectiveMode == PrintMapMode.SatelliteOnly)
         {
             return WrapMap(
-                new PrintSatelliteMapElement(features, overlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon),
+                new PrintSatelliteMapElement(features, overlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, dimensions, pins),
                 "تصویر ماهواره‌ای زمین");
         }
 
@@ -220,9 +236,9 @@ public static class OfficialPrintService
         split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
         split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var cadBox = WrapMap(new PrintCadMapElement(cadModel, features, overlaps, isMultiMode, settings, persianDigits), "نقشه کدی (CAD / UTM)");
+        var cadBox = WrapMap(new PrintCadMapElement(cadModel, features, overlaps, isMultiMode, settings, persianDigits, dimensions, pins), "نقشه کدی (CAD / UTM)");
         var satBox = WrapMap(
-            new PrintSatelliteMapElement(features, overlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon),
+            new PrintSatelliteMapElement(features, overlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, dimensions, pins),
             "تصویر ماهواره‌ای زمین");
 
         Grid.SetColumn(cadBox, 0);
@@ -243,7 +259,9 @@ public static class OfficialPrintService
         double fallbackLat = 25.135843248135032,
         double fallbackLon = 61.18867633933179,
         IReadOnlyList<SurveyFeature>? featuresToPrint = null,
-        IReadOnlyList<FeatureOverlapInfo>? overlaps = null)
+        IReadOnlyList<FeatureOverlapInfo>? overlaps = null,
+        IReadOnlyList<CadDimensionItem>? dimensions = null,
+        IReadOnlyList<MapAnnotationPin>? pins = null)
     {
         var dlg = new PrintDialog();
         dlg.PrintTicket.PageOrientation = settings.Orientation == PaperOrientationOption.Landscape
@@ -257,7 +275,7 @@ public static class OfficialPrintService
             return false;
 
         Size targetSize = GetPageSizeDips(settings);
-        Grid sheet = BuildOfficialSheetVisual(cadModel, points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, featuresToPrint, overlaps);
+        Grid sheet = BuildOfficialSheetVisual(cadModel, points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, featuresToPrint, overlaps, dimensions, pins);
 
         var fixedDoc = new FixedDocument();
         fixedDoc.DocumentPaginator.PageSize = targetSize;
@@ -288,10 +306,12 @@ public static class OfficialPrintService
         double fallbackLat = 25.135843248135032,
         double fallbackLon = 61.18867633933179,
         IReadOnlyList<SurveyFeature>? featuresToPrint = null,
-        IReadOnlyList<FeatureOverlapInfo>? overlaps = null)
+        IReadOnlyList<FeatureOverlapInfo>? overlaps = null,
+        IReadOnlyList<CadDimensionItem>? dimensions = null,
+        IReadOnlyList<MapAnnotationPin>? pins = null)
     {
         Size size = GetPageSizeDips(settings);
-        Grid sheet = BuildOfficialSheetVisual(cadModel, points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, featuresToPrint, overlaps);
+        Grid sheet = BuildOfficialSheetVisual(cadModel, points, metrics, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, featuresToPrint, overlaps, dimensions, pins);
 
         const double dpi = 300.0;
         double scale = dpi / 96.0;
@@ -367,7 +387,9 @@ public static class OfficialPrintService
         if (isMultiMode)
             metaParts.Add($"گزارش تطبیقی {featureCount} محدوده / مالک");
         if (!string.IsNullOrWhiteSpace(settings.OwnerName)) metaParts.Add($"مالک / متقاضی: {settings.OwnerName}");
+        if (!string.IsNullOrWhiteSpace(settings.PhoneNumber)) metaParts.Add($"تماس: {settings.PhoneNumber}");
         if (!string.IsNullOrWhiteSpace(settings.ParcelNumber)) metaParts.Add($"پلاک ثبتی: {settings.ParcelNumber}");
+        if (!string.IsNullOrWhiteSpace(settings.LandUse)) metaParts.Add($"کاربری: {settings.LandUse}");
         if (!string.IsNullOrWhiteSpace(settings.LocationAddress)) metaParts.Add($"نشانی: {settings.LocationAddress}");
 
         if (metaParts.Count > 0)
@@ -907,6 +929,8 @@ public static class OfficialPrintService
         private readonly bool _isMultiMode;
         private readonly PrintSettings _settings;
         private readonly bool _persianDigits;
+        private readonly IReadOnlyList<CadDimensionItem> _dimensions;
+        private readonly IReadOnlyList<MapAnnotationPin> _pins;
 
         public PrintCadMapElement(
             CadRenderModel? cad,
@@ -914,7 +938,9 @@ public static class OfficialPrintService
             IReadOnlyList<FeatureOverlapInfo> overlaps,
             bool isMultiMode,
             PrintSettings settings,
-            bool persianDigits)
+            bool persianDigits,
+            IReadOnlyList<CadDimensionItem>? dimensions = null,
+            IReadOnlyList<MapAnnotationPin>? pins = null)
         {
             FlowDirection = FlowDirection.LeftToRight;
             _cad = cad;
@@ -923,6 +949,8 @@ public static class OfficialPrintService
             _isMultiMode = isMultiMode;
             _settings = settings;
             _persianDigits = persianDigits;
+            _dimensions = dimensions ?? Array.Empty<CadDimensionItem>();
+            _pins = pins ?? Array.Empty<MapAnnotationPin>();
             ClipToBounds = true;
         }
 
@@ -1131,6 +1159,41 @@ public static class OfficialPrintService
                 dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(95, 220, 38, 38)), new Pen(Brushes.Red, 1.5), geo);
             }
 
+            if (_settings.ShowDimensions && _dimensions.Count > 0)
+            {
+                foreach (var d in _dimensions)
+                {
+                    double dx = d.X2 - d.X1, dy = d.Y2 - d.Y1;
+                    double dist = Math.Sqrt(dx * dx + dy * dy);
+                    if (dist < 1e-6) continue;
+                    double nx = -dy / dist, ny = dx / dist;
+                    Point sp1 = W2S(d.X1, d.Y1), sp2 = W2S(d.X2, d.Y2);
+                    Point so1 = W2S(d.X1 + nx * d.OffsetDistance, d.Y1 + ny * d.OffsetDistance);
+                    Point so2 = W2S(d.X2 + nx * d.OffsetDistance, d.Y2 + ny * d.OffsetDistance);
+                    var dcPen = new Pen(new SolidColorBrush(Color.FromRgb(21, 128, 61)), 1.3);
+                    var extPen = new Pen(new SolidColorBrush(Color.FromRgb(100, 116, 139)), 0.8) { DashStyle = DashStyles.Dot };
+                    dc.DrawLine(extPen, sp1, so1);
+                    dc.DrawLine(extPen, sp2, so2);
+                    dc.DrawLine(dcPen, so1, so2);
+                    dc.DrawEllipse(Brushes.ForestGreen, null, so1, 2.2, 2.2);
+                    dc.DrawEllipse(Brushes.ForestGreen, null, so2, 2.2, 2.2);
+                    DrawPrintLabelShared(dc, this, new Point((so1.X + so2.X) * 0.5, (so1.Y + so2.Y) * 0.5),
+                        $"{PersianTextHelper.FormatNumber(dist, 2, _persianDigits)} m",
+                        Color.FromArgb(235, 255, 255, 255), Color.FromRgb(21, 128, 61), 8.2, FontWeights.Bold);
+                }
+            }
+
+            if (_settings.ShowPins && _pins.Count > 0)
+            {
+                foreach (var pin in _pins)
+                {
+                    Point sp = W2S(pin.Easting, pin.Northing);
+                    dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(217, 119, 6)), new Pen(Brushes.White, 1.0), sp, 3.6, 3.6);
+                    DrawPrintLabelShared(dc, this, new Point(sp.X, sp.Y - 12), pin.Title,
+                        Color.FromArgb(230, 30, 41, 59), Colors.White, 8.0, FontWeights.SemiBold);
+                }
+            }
+
             DrawNorthArrowShared(dc, this, new Point(28, 38), lightBg: true);
             DrawScaleBarShared(dc, this, new Point(18, h - 20), scale, lightBg: true);
         }
@@ -1148,6 +1211,8 @@ public static class OfficialPrintService
         private readonly bool _isNorthern;
         private readonly double _fallbackLat;
         private readonly double _fallbackLon;
+        private readonly IReadOnlyList<CadDimensionItem> _dimensions;
+        private readonly IReadOnlyList<MapAnnotationPin> _pins;
 
         public PrintSatelliteMapElement(
             IReadOnlyList<SurveyFeature> features,
@@ -1158,7 +1223,9 @@ public static class OfficialPrintService
             int zone,
             bool isNorthern,
             double fallbackLat,
-            double fallbackLon)
+            double fallbackLon,
+            IReadOnlyList<CadDimensionItem>? dimensions = null,
+            IReadOnlyList<MapAnnotationPin>? pins = null)
         {
             FlowDirection = FlowDirection.LeftToRight;
             _features = features;
@@ -1170,6 +1237,8 @@ public static class OfficialPrintService
             _isNorthern = isNorthern;
             _fallbackLat = fallbackLat;
             _fallbackLon = fallbackLon;
+            _dimensions = dimensions ?? Array.Empty<CadDimensionItem>();
+            _pins = pins ?? Array.Empty<MapAnnotationPin>();
             ClipToBounds = true;
         }
 
@@ -1330,6 +1399,40 @@ public static class OfficialPrintService
                 }
                 geo.Freeze();
                 dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(110, 220, 38, 38)), new Pen(Brushes.Red, 1.5), geo);
+            }
+
+            if (_settings.ShowDimensions && _dimensions.Count > 0)
+            {
+                foreach (var d in _dimensions)
+                {
+                    double dx = d.X2 - d.X1, dy = d.Y2 - d.Y1;
+                    double dist = Math.Sqrt(dx * dx + dy * dy);
+                    if (dist < 1e-6) continue;
+                    double nx = -dy / dist, ny = dx / dist;
+                    var g1 = CoordinateConverter.UtmToLatLon(d.X1, d.Y1, _zone, _isNorthern);
+                    var g2 = CoordinateConverter.UtmToLatLon(d.X2, d.Y2, _zone, _isNorthern);
+                    var go1 = CoordinateConverter.UtmToLatLon(d.X1 + nx * d.OffsetDistance, d.Y1 + ny * d.OffsetDistance, _zone, _isNorthern);
+                    var go2 = CoordinateConverter.UtmToLatLon(d.X2 + nx * d.OffsetDistance, d.Y2 + ny * d.OffsetDistance, _zone, _isNorthern);
+                    Point sp1 = G2S(g1.Latitude, g1.Longitude), sp2 = G2S(g2.Latitude, g2.Longitude);
+                    Point so1 = G2S(go1.Latitude, go1.Longitude), so2 = G2S(go2.Latitude, go2.Longitude);
+                    dc.DrawLine(new Pen(Brushes.LightGreen, 0.9) { DashStyle = DashStyles.Dot }, sp1, so1);
+                    dc.DrawLine(new Pen(Brushes.LightGreen, 0.9) { DashStyle = DashStyles.Dot }, sp2, so2);
+                    dc.DrawLine(new Pen(Brushes.LimeGreen, 1.5), so1, so2);
+                    DrawPrintLabelShared(dc, this, new Point((so1.X + so2.X) * 0.5, (so1.Y + so2.Y) * 0.5),
+                        $"{PersianTextHelper.FormatNumber(dist, 2, _persianDigits)} m",
+                        Color.FromArgb(220, 15, 23, 42), Color.FromRgb(74, 222, 128), 8.2, FontWeights.Bold);
+                }
+            }
+
+            if (_settings.ShowPins && _pins.Count > 0)
+            {
+                foreach (var pin in _pins)
+                {
+                    Point sp = G2S(pin.Latitude, pin.Longitude);
+                    dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(245, 158, 11)), new Pen(Brushes.White, 1.0), sp, 3.6, 3.6);
+                    DrawPrintLabelShared(dc, this, new Point(sp.X, sp.Y - 12), pin.Title,
+                        Color.FromArgb(225, 15, 23, 42), Colors.White, 8.0, FontWeights.SemiBold);
+                }
             }
 
             double pxPerMeter = 1.0 / SatelliteTileService.MetersPerPixel(cLat, zoom);

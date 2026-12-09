@@ -42,6 +42,13 @@ public enum PrintMapMode
     SatelliteOnly
 }
 
+public enum GisServerType
+{
+    Wms,
+    Wfs,
+    ArcGisRest
+}
+
 /// <summary>تعریف لایه نقشه سفارشی (عکس هوایی پهپاد / سرور داخلی XYZ)</summary>
 public class CustomMapProviderItem
 {
@@ -52,6 +59,108 @@ public class CustomMapProviderItem
     public int MaxZoom { get; set; } = 20;
     public string Attribution { get; set; } = "Custom Imagery";
     public bool IsEnabled { get; set; } = true;
+}
+
+/// <summary>اتصال به سرور GIS سازمانی (WMS / WFS / ArcGIS REST)</summary>
+public class GisServerConnection
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "سرور GIS سازمانی";
+    public GisServerType ServerType { get; set; } = GisServerType.Wms;
+    public string BaseUrl { get; set; } = string.Empty;
+    public string LayerName { get; set; } = string.Empty;
+    public string ApiKeyOrToken { get; set; } = string.Empty;
+    public double Opacity { get; set; } = 0.72;
+    public bool IsEnabled { get; set; } = true;
+
+    public string DisplayLine => $"[{ServerType}] {Name} — {(string.IsNullOrWhiteSpace(LayerName) ? BaseUrl : LayerName)}";
+}
+
+/// <summary>نقطه کنترل برای ژئورفرنس نقشه اسکن‌شده یا عکس هوایی</summary>
+public class GeoreferencedControlPoint
+{
+    public double PixelX { get; set; }
+    public double PixelY { get; set; }
+    public double Easting { get; set; }
+    public double Northing { get; set; }
+    public string Label { get; set; } = "GCP";
+}
+
+/// <summary>لایه تصویر ژئورفرنس‌شده (نقشه اسکن‌شده یا عکس هوایی قدیمی منطبق بر UTM)</summary>
+public class GeoreferencedImageOverlay
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "نقشه اسکن‌شده";
+    public string ImagePath { get; set; } = string.Empty;
+    public double Opacity { get; set; } = 0.65;
+    public bool IsVisible { get; set; } = true;
+    public List<GeoreferencedControlPoint> ControlPoints { get; set; } = new();
+
+    // ضرایب تبدیل آفین (پیکسل به UTM): E = A*px + B*py + C , N = D*px + E*py + F
+    public double AffineA { get; set; }
+    public double AffineB { get; set; }
+    public double AffineC { get; set; }
+    public double AffineD { get; set; }
+    public double AffineE { get; set; }
+    public double AffineF { get; set; }
+    public int ImagePixelWidth { get; set; }
+    public int ImagePixelHeight { get; set; }
+    public double RmsErrorMeters { get; set; }
+}
+
+/// <summary>قالب چاپ ذخیره‌شده برای کاربری‌های اداری (استعلام ثبت، پروانه، ماده ۱۰۰)</summary>
+public class PrintTemplatePreset
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "قالب پیش‌فرض";
+    public string ProjectTitle { get; set; } = "نقشه تفکیکی و تعیین محدوده UTM";
+    public string SignatureTitle1 { get; set; } = "نقشه‌بردار / کارشناس فنی";
+    public string SignatureTitle2 { get; set; } = "مسئول واحد شهرسازی";
+    public string SignatureTitle3 { get; set; } = "شهردار / مدیر مجموعه";
+    public bool ShowParcelAnalysisInPrint { get; set; } = true;
+
+    // چاپ کادر دلخواه (Plot Window بدون نیاز به انتخاب محدوده)
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasCustomPlotBounds { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public double PlotMinX { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public double PlotMinY { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public double PlotMaxX { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public double PlotMaxY { get; set; }
+    public string DefaultNotes { get; set; } = string.Empty;
+    public PaperSizeOption PaperSize { get; set; } = PaperSizeOption.A4;
+    public PaperOrientationOption Orientation { get; set; } = PaperOrientationOption.Landscape;
+    public PrintMapMode MapMode { get; set; } = PrintMapMode.BothSideBySide;
+}
+
+/// <summary>تنظیمات تبدیل داتوم و هماهنگی با سامانه شمیم / ITRF / ED50</summary>
+/// <summary>نشانک مکانی ذخیره شده برای پرش سریع به ناحیه مشخص</summary>
+/// <summary>تنظیمات ضرایب محاسبه عوارض شهرداری</summary>
+public class MunicipalFeeSettings
+{
+    public double RegionalValueP { get; set; } = 1500000;
+    public double PermitMultiplier { get; set; } = 1.5;
+    public double ExcessDensityMultiplier { get; set; } = 3.0;
+    public double ViolationMultiplier { get; set; } = 4.0;
+}
+
+public class SpatialBookmark
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "نشانک مکانی";
+    public double CenterEasting { get; set; }
+    public double CenterNorthing { get; set; }
+    public double ViewSpanMeters { get; set; } = 250.0;
+    public int UtmZone { get; set; } = 41;
+    public bool IsNorthern { get; set; } = true;
+}
+
+public class DatumShiftSettings
+{
+    public string PresetName { get; set; } = "WGS84";
+    public double DeltaX { get; set; }
+    public double DeltaY { get; set; }
+    public double DeltaZ { get; set; }
+    public double DeltaEastingMeters { get; set; }
+    public double DeltaNorthingMeters { get; set; }
 }
 
 public class PrintSettings
@@ -94,6 +203,20 @@ public class PrintSettings
     public bool ShowAttachmentsPage { get; set; } = false;
     /// <summary>ضریب وسعت دید / زوم اوت نقشه در چاپ (1.0 = استاندارد، 2.0 تا 6.0 = نمایش محدوده بیشتر اطراف ملک)</summary>
     public double PrintZoomOutFactor { get; set; } = 1.0;
+
+    // امکانات نسخه 1.7.0 — ردیف امضاهای رسمی قابل سفارشی‌سازی
+    public bool ShowSignatureBlock { get; set; } = true;
+    public string SignatureTitle1 { get; set; } = "نقشه‌بردار / کارشناس فنی";
+    public string SignatureTitle2 { get; set; } = "مسئول واحد شهرسازی";
+    public string SignatureTitle3 { get; set; } = "شهردار / مدیر مجموعه";
+    public bool ShowParcelAnalysisInPrint { get; set; } = true;
+
+    // چاپ کادر دلخواه (Plot Window بدون نیاز به انتخاب محدوده)
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasCustomPlotBounds { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public double PlotMinX { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public double PlotMinY { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public double PlotMaxX { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public double PlotMaxY { get; set; }
 }
 
 public class AppSettings
@@ -139,11 +262,22 @@ public class AppSettings
     public List<string> DisabledProviders { get; set; } = new();
     public bool EnableDwgSwipeOverlay { get; set; } = false;
     public double DwgOverlayOpacity { get; set; } = 0.72;
+
+    // امکانات نسخه 1.7.0
+    public bool CheckUpdatesOnStartup { get; set; } = true;
+    public string TemporalCompareWaybackId { get; set; } = "13161"; // آرشیو 2018 برای مقایسه با امروز
+    public List<GisServerConnection> GisServerConnections { get; set; } = new();
+    public List<PrintTemplatePreset> PrintTemplates { get; set; } = new();
+    public DatumShiftSettings DatumShift { get; set; } = new();
+    public string SharedTeamDbPath { get; set; } = string.Empty;
+    public List<SpatialBookmark> SpatialBookmarks { get; set; } = new();
+    public string VisionApiKey { get; set; } = string.Empty;
+    public MunicipalFeeSettings MunicipalFees { get; set; } = new();
 }
 
 public class ProjectDocument
 {
-    public string FormatVersion { get; set; } = "1.6";
+    public string FormatVersion { get; set; } = "1.7";
     public string ProjectName { get; set; } = "پروژه بدون عنوان";
     public string? LinkedCadFilePath { get; set; }
     public int UtmZone { get; set; } = 41;
@@ -154,11 +288,12 @@ public class ProjectDocument
     public List<SurveyPoint> Points { get; set; } = new();
     public bool IsClosedPolygon { get; set; } = true;
 
-    // داده‌های کامل نسخه 1.4 تا 1.6
+    // داده‌های کامل نسخه 1.4 تا 1.7
     public List<SurveyFeature> Features { get; set; } = new();
     public string? ActiveFeatureId { get; set; }
     public List<CadDimensionItem> Dimensions { get; set; } = new();
     public List<MapAnnotationPin> Pins { get; set; } = new();
+    public List<GeoreferencedImageOverlay> GeoreferencedOverlays { get; set; } = new();
 
     public PrintSettings PrintSettings { get; set; } = new();
     public AppSettings AppSettings { get; set; } = new();

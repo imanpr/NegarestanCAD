@@ -78,6 +78,7 @@ public partial class SettingsWindow : Window
 
         ChkAutoOverlap.IsChecked = _settings.EnableAutoOverlapDetection;
         ChkDefaultExportAll.IsChecked = _settings.DefaultExportAllVisible;
+        TxtVisionApiKey.Text = _settings.VisionApiKey;
 
         RefreshCacheSizeText();
     }
@@ -195,6 +196,7 @@ public partial class SettingsWindow : Window
 
         _settings.EnableAutoOverlapDetection = ChkAutoOverlap.IsChecked == true;
         _settings.DefaultExportAllVisible = ChkDefaultExportAll.IsChecked == true;
+        _settings.VisionApiKey = TxtVisionApiKey.Text.Trim();
 
         StartupCadPathChanged = !string.Equals(_initialCadPath, _settings.DefaultStartupCadPath, StringComparison.OrdinalIgnoreCase);
 

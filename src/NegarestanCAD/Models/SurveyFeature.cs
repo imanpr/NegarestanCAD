@@ -17,6 +17,18 @@ public class ParcelAttachment
 /// <summary>
 /// یک محدوده (پلیگون بسته) یا مسیر (خط باز) مستقل با مشخصات کامل مالک، پلاک ثبتی، کاربری، گروه/محله، وضعیت پرونده، پیوست‌ها، رنگ و حریم/اصلاحی
 /// </summary>
+/// <summary>سابقه بازدید میدانی / پرونده کمیسیون ماده ۱۰۰</summary>
+public class InspectionRecord
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string DateShamsi { get; set; } = string.Empty;
+    public string Stage { get; set; } = "بازدید اولیه";
+    public string ViolationSummary { get; set; } = string.Empty;
+    public string PhotoPath { get; set; } = string.Empty;
+    public string Notes { get; set; } = string.Empty;
+    public string DisplayLine => $"[{DateShamsi}] {Stage}" + (string.IsNullOrWhiteSpace(ViolationSummary) ? "" : $" — {ViolationSummary}");
+}
+
 public class SurveyFeature : INotifyPropertyChanged
 {
     public static readonly string[] DefaultColorPalette =
@@ -58,6 +70,10 @@ public class SurveyFeature : INotifyPropertyChanged
     private bool _isClosedPolygon = true;
     private double _offsetMeters;
     private bool _isActive;
+    private bool _isLocked;
+    private string _createdAtShamsi = Services.PersianTextHelper.GetTodayShamsiCompact();
+    private bool _isProtectedZone;
+    private double _protectedBufferMeters = 20.0;
     private string _summaryText = "0 نقطه";
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -173,6 +189,30 @@ public class SurveyFeature : INotifyPropertyChanged
 
     /// <summary>فهرست تصاویر بازدید میدانی و مدارک پیوست‌شده به این ملک</summary>
     public List<ParcelAttachment> Attachments { get; set; } = new();
+    public List<InspectionRecord> InspectionHistory { get; set; } = new();
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public string CreatedAtShamsi
+    {
+        get => _createdAtShamsi;
+        set { if (_createdAtShamsi != value) { _createdAtShamsi = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(DisplayTitleWithDate)); } }
+    }
+
+    public bool IsProtectedZone
+    {
+        get => _isProtectedZone;
+        set { if (_isProtectedZone != value) { _isProtectedZone = value; OnPropertyChanged(); OnPropertyChanged(nameof(DisplaySubtitle)); } }
+    }
+
+    public double ProtectedBufferMeters
+    {
+        get => _protectedBufferMeters;
+        set { if (Math.Abs(_protectedBufferMeters - value) > 1e-6) { _protectedBufferMeters = Math.Max(0, value); OnPropertyChanged(); OnPropertyChanged(nameof(DisplaySubtitle)); } }
+    }
+
+    [JsonIgnore]
+    public string DisplayTitleWithDate =>
+        string.IsNullOrWhiteSpace(CreatedAtShamsi) ? Name : $"{CreatedAtShamsi} - {Name}";
 
     [JsonIgnore] public string EffectiveOwnerName => string.IsNullOrWhiteSpace(OwnerName) ? Name : OwnerName;
     [JsonIgnore] public PolygonMetrics Metrics { get; set; } = new();
@@ -233,6 +273,8 @@ public class SurveyFeature : INotifyPropertyChanged
         get
         {
             var parts = new List<string>();
+            if (IsLocked) parts.Add("🔒 قفل");
+            if (IsProtectedZone) parts.Add($"⚡ حریم {ProtectedBufferMeters:0.#}م");
             if (!string.IsNullOrWhiteSpace(GroupName)) parts.Add($"📁 {GroupName}");
             if (!string.IsNullOrWhiteSpace(ParcelNumber)) parts.Add($"پلاک {ParcelNumber}");
             if (!string.IsNullOrWhiteSpace(LandUse)) parts.Add(LandUse);
@@ -241,6 +283,16 @@ public class SurveyFeature : INotifyPropertyChanged
             return string.Join(" | ", parts);
         }
     }
+
+    [JsonIgnore]
+    public bool IsLocked
+    {
+        get => _isLocked;
+        set { if (_isLocked != value) { _isLocked = value; OnPropertyChanged(); OnPropertyChanged(nameof(LockBadge)); OnPropertyChanged(nameof(DisplaySubtitle)); } }
+    }
+
+    [JsonIgnore]
+    public string LockBadge => IsLocked ? "🔒 " : string.Empty;
 
     [JsonIgnore]
     public string TypeBadge => IsClosedPolygon ? "محدوده" : "مسیر";

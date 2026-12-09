@@ -20,9 +20,19 @@
                 <StackPanel>
                     <TextBlock Text="تنظیمات برگه چاپ رسمی" FontSize="15" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,10"/>
 
-                    <StackPanel Margin="0,0,0,10">
+                    <StackPanel Margin="0,0,0,8">
                         <TextBlock Text="محدوده / مالک انتخابی برای چاپ" FontSize="11" Foreground="#38BDF8" FontWeight="SemiBold" Margin="0,0,0,3"/>
                         <ComboBox x:Name="CmbPrintFeatureScope" SelectionChanged="CmbPrintFeatureScope_SelectionChanged"/>
+                    </StackPanel>
+
+                    <StackPanel Margin="0,0,0,10">
+                        <TextBlock Text="قالب آماده اداری (سربرگ و امضاها)" FontSize="11" Foreground="#34D399" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                        <ComboBox x:Name="CmbPrintTemplatePreset" SelectionChanged="CmbPrintTemplatePreset_SelectionChanged">
+                            <ComboBoxItem Content="قالب استاندارد شهرداری" IsSelected="True"/>
+                            <ComboBoxItem Content="استعلام اداره ثبت اسناد و املاک"/>
+                            <ComboBoxItem Content="پرونده صدور پروانه ساختمانی"/>
+                            <ComboBoxItem Content="گزارش کمیسیون ماده ۱۰۰ / تخلفات"/>
+                        </ComboBox>
                     </StackPanel>
 
                     <Grid Margin="0,0,0,8">
@@ -165,7 +175,8 @@
                     <CheckBox x:Name="ChkShowAttachmentsPage" Content="چاپ صفحه دوم پیوست تصاویر میدانی (در صورت وجود)" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
                     <CheckBox x:Name="ChkShowDistances" Content="نمایش طول اضلاع روی نقشه" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
                     <CheckBox x:Name="ChkShowCoordTable" Content="جدول مختصات گوشه‌ها (UTM و Lat/Lon)" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
-                    <CheckBox x:Name="ChkShowEdgeTable" Content="جدول طول اضلاع و آزیموت" Margin="0,0,0,8" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
+                    <CheckBox x:Name="ChkShowEdgeTable" Content="جدول طول اضلاع و آزیموت" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
+                    <CheckBox x:Name="ChkShowParcelAnalysis" Content="نمایش گزارش تحلیل فنی ملک و وضعیت معبر/اصلاحی" Margin="0,0,0,8" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
 
                     <Border Background="#0F172A" CornerRadius="6" Padding="8" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
                         <StackPanel>
@@ -182,8 +193,18 @@
                         </StackPanel>
                     </Border>
 
-                    <Button Content="🖨️ چاپ رسمی / ذخیره PDF" Style="{StaticResource SuccessButtonStyle}" Height="38" FontSize="13" Click="BtnPrintNow_Click" Margin="0,0,0,8"/>
-                    <Button Content="🖼️ ذخیره تصویر باکیفیت 300 DPI (PNG)" Style="{StaticResource PrimaryButtonStyle}" Height="34" Click="BtnExportPng_Click"/>
+                    <Border Background="#0F172A" CornerRadius="6" Padding="8" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                        <StackPanel>
+                            <CheckBox x:Name="ChkShowSignatures" Content="نمایش ردیف امضاهای رسمی پایین برگه" IsChecked="True" Margin="0,0,0,6" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
+                            <TextBox x:Name="TxtSig1" Margin="0,0,0,4" ToolTip="سمت امضاکننده اول" TextChanged="AnySettingChanged"/>
+                            <TextBox x:Name="TxtSig2" Margin="0,0,0,4" ToolTip="سمت امضاکننده دوم" TextChanged="AnySettingChanged"/>
+                            <TextBox x:Name="TxtSig3" ToolTip="سمت امضاکننده سوم" TextChanged="AnySettingChanged"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Button Content="🖨️ چاپ رسمی / ذخیره PDF" Style="{StaticResource SuccessButtonStyle}" Height="38" FontSize="13" Click="BtnPrintNow_Click" Margin="0,0,0,6"/>
+                    <Button Content="🖼️ ذخیره تصویر باکیفیت 300 DPI (PNG)" Style="{StaticResource PrimaryButtonStyle}" Height="34" Click="BtnExportPng_Click" Margin="0,0,0,6"/>
+                    <Button Content="📄 خروجی گزارش رسمی قابل ویرایش (Word .docx)" Height="34" Click="BtnExportWord_Click"/>
                 </StackPanel>
             </ScrollViewer>
         </Border>

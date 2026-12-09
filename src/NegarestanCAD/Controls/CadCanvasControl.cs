@@ -86,12 +86,25 @@ public class CadCanvasControl : FrameworkElement
     public bool ShowInteriorAngles { get; set; } = true;
     public bool ShowCadUnderlay { get; set; } = true;
     public int SelectedPointIndex { get; set; } = -1;
+    public IReadOnlyList<GeoreferencedImageOverlay> GeoreferencedOverlays { get; set; } = Array.Empty<GeoreferencedImageOverlay>();
+    private readonly Dictionary<string, BitmapImage> _geoOverlayBitmapCache = new(StringComparer.OrdinalIgnoreCase);
 
     public event Action<double, double, SnapCandidate?>? CursorWorldMoved;
     public event Action<double, double>? PointClickedToAdd;
     public event Action? PointDragStarted;
     public event Action<int, double, double>? PointDragged;
     public event Action<string>? MeasurementUpdated;
+    public event Action<double, double, double, double>? PlotWindowSelected;
+    public bool IsPlotWindowMode { get; set; }
+    private WorldPoint? _liveGpsUtm;
+    public void SetLiveGpsLocation(double? utmX, double? utmY)
+    {
+        _liveGpsUtm = (utmX.HasValue && utmY.HasValue) ? new WorldPoint(utmX.Value, utmY.Value) : null;
+        InvalidateVisual();
+    }
+    private bool _isDrawingPlotRect;
+    private Point _plotRectStart;
+    private Point _plotRectCurrent;
     public event Action<double, double, double>? ViewportChanged;
     public event Action<IReadOnlyList<WorldPoint>, bool>? PolylinePickedFromDwg;
     public event Action<string>? FeatureSelectedByClick;
@@ -408,6 +421,17 @@ public class CadCanvasControl : FrameworkElement
         base.OnMouseDown(e);
         Focus();
         Point pos = e.GetPosition(this);
+        if (IsPlotWindowMode && e.ChangedButton == MouseButton.Left)
+        {
+            _isDrawingPlotRect = true;
+            _plotRectStart = pos;
+            _plotRectCurrent = pos;
+            CaptureMouse();
+            Cursor = Cursors.Cross;
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
 
         // ابزار یافتن کاربری با کلیک روی هاشور یا قطعه
         if (e.ChangedButton == MouseButton.Left && ToolMode == CanvasToolMode.LandUseInspector)
@@ -598,6 +622,13 @@ public class CadCanvasControl : FrameworkElement
         _currentMouseScreen = pos;
         _hasMousePosition = true;
 
+        if (_isDrawingPlotRect)
+        {
+            _plotRectCurrent = pos;
+            InvalidateVisual();
+            return;
+        }
+
         if (_isPanning)
         {
             if (_isRightPanning && !_rightDragged &&
@@ -686,6 +717,24 @@ public class CadCanvasControl : FrameworkElement
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         base.OnMouseUp(e);
+        if (_isDrawingPlotRect && e.ChangedButton == MouseButton.Left)
+        {
+            _isDrawingPlotRect = false;
+            IsPlotWindowMode = false;
+            ReleaseMouseCapture();
+            Cursor = Cursors.Arrow;
+            var p1 = ScreenToWorld(_plotRectStart);
+            var p2 = ScreenToWorld(_plotRectCurrent);
+            InvalidateVisual();
+            if (Math.Abs(_plotRectCurrent.X - _plotRectStart.X) > 12 && Math.Abs(_plotRectCurrent.Y - _plotRectStart.Y) > 12)
+            {
+                PlotWindowSelected?.Invoke(
+                    Math.Min(p1.X, p2.X), Math.Min(p1.Y, p2.Y),
+                    Math.Max(p1.X, p2.X), Math.Max(p1.Y, p2.Y));
+            }
+            e.Handled = true;
+            return;
+        }
 
         if (_draggingDimId != null || _draggingPinId != null)
         {
@@ -1043,10 +1092,33 @@ public class CadCanvasControl : FrameworkElement
         }
 
         // 4. محدوده‌ها و مالکین (با Viewport Culling + LOD برای مقیاس ۱۰۰۰+ محدوده)
+        RenderGeoreferencedOverlaysOnCad(dc);
         RenderAllSurveyFeatures(dc, w, h);
 
         // 5. دایمنشن‌های مهندسی (دائمی + پیش‌نمایش زنده)
         RenderDimensions(dc);
+        if (_liveGpsUtm.HasValue)
+        {
+            var gp = WorldToScreen(_liveGpsUtm.Value.X, _liveGpsUtm.Value.Y);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(60, 56, 189, 248)), null, gp, 16, 16);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(14, 165, 233)), new Pen(Brushes.White, 2.2), gp, 6.5, 6.5);
+        }
+
+
+        if (_liveGpsUtm.HasValue)
+        {
+            var gp = WorldToScreen(_liveGpsUtm.Value.X, _liveGpsUtm.Value.Y);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(60, 56, 189, 248)), null, gp, 16, 16);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(14, 165, 233)), new Pen(Brushes.White, 2.2), gp, 6.5, 6.5);
+        }
+
+        if (_isDrawingPlotRect)
+        {
+            var r = new Rect(_plotRectStart, _plotRectCurrent);
+            var plotFill = new SolidColorBrush(Color.FromArgb(40, 56, 189, 248));
+            var plotPen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 2.0) { DashStyle = DashStyles.Dash };
+            dc.DrawRectangle(plotFill, plotPen, r);
+        }
 
         // 6. پین‌ها و یادداشت‌های نقشه
         RenderPins(dc);
@@ -1742,5 +1814,49 @@ public class CadCanvasControl : FrameworkElement
         if (isDefaultWhite) return IsDarkBackground ? Color.FromRgb(235, 240, 248) : Color.FromRgb(20, 24, 31);
         if (!IsDarkBackground && rgb.R > 225 && rgb.G > 225 && rgb.B > 225) return Color.FromRgb(40, 48, 60);
         return Color.FromRgb(rgb.R, rgb.G, rgb.B);
+    }
+
+    private void RenderGeoreferencedOverlaysOnCad(DrawingContext dc)
+    {
+        if (GeoreferencedOverlays == null || GeoreferencedOverlays.Count == 0) return;
+        foreach (var ov in GeoreferencedOverlays)
+        {
+            if (!ov.IsVisible || ov.ImagePixelWidth <= 0 || ov.ImagePixelHeight <= 0 || string.IsNullOrWhiteSpace(ov.ImagePath))
+                continue;
+            if (!_geoOverlayBitmapCache.TryGetValue(ov.ImagePath, out var bmp))
+            {
+                if (!System.IO.File.Exists(ov.ImagePath)) continue;
+                try
+                {
+                    bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.UriSource = new Uri(ov.ImagePath, UriKind.Absolute);
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    _geoOverlayBitmapCache[ov.ImagePath] = bmp;
+                }
+                catch { continue; }
+            }
+
+            var (e00, n00) = GeoreferenceService.PixelToUtm(ov, 0, 0);
+            var (e10, n10) = GeoreferenceService.PixelToUtm(ov, ov.ImagePixelWidth, 0);
+            var (e01, n01) = GeoreferenceService.PixelToUtm(ov, 0, ov.ImagePixelHeight);
+
+            Point s00 = WorldToScreen(e00, n00);
+            Point s10 = WorldToScreen(e10, n10);
+            Point s01 = WorldToScreen(e01, n01);
+
+            double m11 = (s10.X - s00.X) / ov.ImagePixelWidth;
+            double m12 = (s10.Y - s00.Y) / ov.ImagePixelWidth;
+            double m21 = (s01.X - s00.X) / ov.ImagePixelHeight;
+            double m22 = (s01.Y - s00.Y) / ov.ImagePixelHeight;
+
+            dc.PushOpacity(Math.Clamp(ov.Opacity, 0.05, 1.0));
+            dc.PushTransform(new MatrixTransform(new Matrix(m11, m12, m21, m22, s00.X, s00.Y)));
+            dc.DrawImage(bmp, new Rect(0, 0, ov.ImagePixelWidth, ov.ImagePixelHeight));
+            dc.Pop();
+            dc.Pop();
+        }
     }
 }

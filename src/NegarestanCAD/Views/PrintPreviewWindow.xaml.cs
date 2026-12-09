@@ -209,6 +209,11 @@ public partial class PrintPreviewWindow : Window
         ChkShowDistances.IsChecked = _settings.ShowEdgeDistances;
         ChkShowCoordTable.IsChecked = _settings.ShowCoordinatesTable;
         ChkShowEdgeTable.IsChecked = _settings.ShowEdgesTable;
+        ChkShowParcelAnalysis.IsChecked = _settings.ShowParcelAnalysisInPrint;
+        ChkShowSignatures.IsChecked = _settings.ShowSignatureBlock;
+        TxtSig1.Text = _settings.SignatureTitle1 ?? "نقشه‌بردار / کارشناس فنی";
+        TxtSig2.Text = _settings.SignatureTitle2 ?? "مسئول واحد شهرسازی";
+        TxtSig3.Text = _settings.SignatureTitle3 ?? "شهردار / مدیر مجموعه";
 
         SaveUiToSettings();
     }
@@ -248,11 +253,16 @@ public partial class PrintPreviewWindow : Window
         _settings.ShowPins = ChkShowPins.IsChecked == true;
         _settings.ShowQrCode = ChkShowQrCode.IsChecked == true;
         _settings.ShowGeoJsonQrCode = ChkShowGeoJsonQrCode.IsChecked == true;
+        _settings.ShowSignatureBlock = ChkShowSignatures.IsChecked == true;
+        _settings.SignatureTitle1 = TxtSig1.Text.Trim();
+        _settings.SignatureTitle2 = TxtSig2.Text.Trim();
+        _settings.SignatureTitle3 = TxtSig3.Text.Trim();
         _settings.ShowAttachmentsPage = ChkShowAttachmentsPage.IsChecked == true;
         _settings.PrintZoomOutFactor = Math.Clamp(SldPrintZoomOut.Value, 0.6, 6.0);
         _settings.ShowEdgeDistances = ChkShowDistances.IsChecked == true;
         _settings.ShowCoordinatesTable = ChkShowCoordTable.IsChecked == true;
         _settings.ShowEdgesTable = ChkShowEdgeTable.IsChecked == true;
+        _settings.ShowParcelAnalysisInPrint = ChkShowParcelAnalysis.IsChecked == true;
     }
 
     private void AnySettingChanged(object sender, RoutedEventArgs e)
@@ -364,4 +374,68 @@ public partial class PrintPreviewWindow : Window
     private void BtnPrintZoomReset_Click(object sender, RoutedEventArgs e)
         => SldPrintZoomOut.Value = 1.0;
 
+
+    private void CmbPrintTemplatePreset_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _isInitializing = true;
+        switch (CmbPrintTemplatePreset.SelectedIndex)
+        {
+            case 1:
+                TxtProjectTitle.Text = "نقشه UTM جهت استعلام اداره ثبت اسناد و املاک";
+                TxtSig1.Text = "نقشه‌بردار دارای پروانه";
+                TxtSig2.Text = "کارشناس واحد فنی و املاک";
+                TxtSig3.Text = "شهردار";
+                break;
+            case 2:
+                TxtProjectTitle.Text = "نقشه تعیین حدود و ابعاد جهت صدور پروانه ساختمانی";
+                TxtSig1.Text = "مهندس نقشه‌بردار";
+                TxtSig2.Text = "مسئول واحد شهرسازی";
+                TxtSig3.Text = "معاون فنی / شهردار";
+                break;
+            case 3:
+                TxtProjectTitle.Text = "گزارش کروکی و جانمایی کمیسیون ماده ۱۰۰";
+                TxtSig1.Text = "بازرس کنترل ساختمان";
+                TxtSig2.Text = "مسئول دبیرخانه ماده ۱۰۰";
+                TxtSig3.Text = "شهردار";
+                break;
+            default:
+                TxtProjectTitle.Text = "نقشه تفکیکی و تعیین محدوده UTM";
+                TxtSig1.Text = "نقشه‌بردار / کارشناس فنی";
+                TxtSig2.Text = "مسئول واحد شهرسازی";
+                TxtSig3.Text = "شهردار / مدیر مجموعه";
+                break;
+        }
+        _isInitializing = false;
+        SaveUiToSettings();
+        RefreshPreview();
+    }
+
+    private void BtnExportWord_Click(object sender, RoutedEventArgs e)
+    {
+        SaveUiToSettings();
+        var (features, _, _) = ResolvePrintSelection();
+        var target = features.FirstOrDefault();
+        if (target == null || target.Points.Count == 0)
+        {
+            MessageBox.Show("محدوده‌ای با نقاط معتبر برای گزارش Word انتخاب نشده است.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var dlg = new SaveFileDialog
+        {
+            Filter = "Microsoft Word Document (*.docx)|*.docx",
+            FileName = $"گزارش_رسمی_{target.EffectiveOwnerName}.docx"
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            WordReportService.ExportOfficialWordReport(dlg.FileName, target, _settings, _settings.UseGroundArea, _persianDigits, _allFeatures, _cadModel);
+            MessageBox.Show("گزارش رسمی Word (.docx) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"خطا در ساخت فایل Word: {ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
 }

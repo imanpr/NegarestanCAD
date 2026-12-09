@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctrl="clr-namespace:NegarestanCAD.Controls"
-        Title="نگارستان کَد v1.6.0 — سامانه نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM | شهرداری بریس"
+        Title="نگارستان کَد v1.7.0 — سامانه نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM | شهرداری بریس"
         Height="860" Width="1500" MinHeight="680" MinWidth="1120"
         WindowStartupLocation="CenterScreen"
         WindowState="Maximized"
@@ -20,43 +20,42 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- نوار ابزار اصلی بالا -->
+        <!-- نوار ابزار اصلی بالا (چیدمان بهینه ۲ ردیفه با منوهای کشویی) -->
         <Border Grid.Row="0" Background="{StaticResource PanelBgBrush}" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="0,0,0,1" Padding="10,6">
             <StackPanel>
-                <!-- ردیف اول: فایل، پروژه‌های اخیر، Undo/Redo، ایمپورت/اکسپورت، پرینت و تنظیمات -->
+                <!-- ردیف اول: عملیات اصلی و منوهای دسته‌بندی‌شده -->
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,5">
-                    <Button Content="📂 باز کردن DWG / DXF" Style="{StaticResource PrimaryButtonStyle}" Click="BtnOpenCad_Click" Margin="0,0,5,0" ToolTip="Ctrl+O"/>
-                    <Button Content="💾 ذخیره" Click="BtnSaveProject_Click" Margin="0,0,4,0" ToolTip="ذخیره مستقیم (Ctrl+S) | ذخیره با نام جدید (Ctrl+Shift+S)"/>
-                    <Button Content="📁 باز کردن پروژه" Click="BtnLoadProject_Click" Margin="0,0,4,0"/>
-                    <Button x:Name="BtnRecentProjects" Content="🕘 اخیر" Click="BtnRecentProjects_Click" Margin="0,0,6,0" Padding="8,4" FontSize="11.5" ToolTip="لیست فایل‌ها و پروژه‌های اخیر"/>
+                    <Button Content="📂 باز کردن DWG / DXF" Style="{StaticResource PrimaryButtonStyle}" Click="BtnOpenCad_Click" Margin="0,0,5,0" ToolTip="باز کردن نقشه اتوکد (Ctrl+O)"/>
+                    <Button x:Name="BtnMenuProject" Content="📁 پروژه ▾" Click="BtnMenuProject_Click" Margin="0,0,5,0" ToolTip="ذخیره، باز کردن پروژه، فایل‌های اخیر و بایگانی"/>
 
-                    <Border Width="1" Background="#475569" Margin="2,4,6,4"/>
+                    <Border Width="1" Background="#475569" Margin="1,4,5,4"/>
 
                     <Button x:Name="BtnUndo" Content="↩" Click="BtnUndo_Click" Margin="0,0,3,0" Padding="8,4" FontSize="12" IsEnabled="False" ToolTip="بازگشت به مرحله قبل (Ctrl+Z)"/>
-                    <Button x:Name="BtnRedo" Content="↪" Click="BtnRedo_Click" Margin="0,0,6,0" Padding="8,4" FontSize="12" IsEnabled="False" ToolTip="تکرار مرحله (Ctrl+Y / Ctrl+Shift+Z)"/>
+                    <Button x:Name="BtnRedo" Content="↪" Click="BtnRedo_Click" Margin="0,0,5,0" Padding="8,4" FontSize="12" IsEnabled="False" ToolTip="تکرار مرحله (Ctrl+Y / Ctrl+Shift+Z)"/>
 
-                    <Border Width="1" Background="#475569" Margin="2,4,6,4"/>
+                    <Border Width="1" Background="#475569" Margin="1,4,5,4"/>
 
-                    <Button Content="📥 ایمپورت (با پیش‌نمایش)" Click="BtnImportPoints_Click" Margin="0,0,4,0" ToolTip="ایمپورت از Excel، CSV/TXT، KML/KMZ یا ادغام .cadproj"/>
-                    <Button Content="📤 Excel" Click="BtnExportExcel_Click" Margin="0,0,4,0"/>
-                    <Button Content="📤 CSV" Click="BtnExportCsv_Click" Margin="0,0,4,0"/>
-                    <Button Content="📐 DXF" Click="BtnExportDxf_Click" Margin="0,0,4,0"/>
-                    <Button Content="🌍 KML / KMZ" Click="BtnExportKml_Click" Margin="0,0,4,0"/>
-                    <Button Content="🗺️ GeoJSON / SHP" Click="BtnExportGis_Click" Margin="0,0,6,0" ToolTip="خروجی استاندارد GIS برای QGIS و ArcGIS"/>
+                    <Button x:Name="BtnMenuImport" Content="📥 ورودی ▾" Click="BtnMenuImport_Click" Margin="0,0,4,0" ToolTip="ایمپورت با پیش‌نمایش، استخراج UTM از عکس/PDF، عکس GPS و پیست مختصات"/>
+                    <Button x:Name="BtnMenuExport" Content="📤 خروجی ▾" Click="BtnMenuExport_Click" Margin="0,0,5,0" ToolTip="خروجی Excel، اکسل مدیریتی، CSV، DXF، KML/KMZ، GIS، HTML موبایل و Stakeout"/>
 
-                    <Border Width="1" Background="#475569" Margin="2,4,6,4"/>
+                    <Border Width="1" Background="#475569" Margin="1,4,5,4"/>
 
-                    <Button Content="🖨️ پرینت رسمی" Style="{StaticResource SuccessButtonStyle}" Click="BtnOfficialPrint_Click" Margin="0,0,4,0" ToolTip="پرینت رسمی و کارتوش (Ctrl+P)"/>
-                    <Button Content="📚 چاپ گروهی" Click="BtnBatchPrint_Click" Margin="0,0,4,0" ToolTip="چاپ چندصفحه‌ای PDF یا پوشه PNG برای چندین ملک همزمان"/>
-                    <Button Content="📊 داشبورد" Click="BtnDashboard_Click" Margin="0,0,6,0" ToolTip="گزارش آماری مساحت‌ها به تفکیک کاربری، وضعیت و محله"/>
+                    <Button x:Name="BtnMenuPrint" Content="🖨️ چاپ ▾" Style="{StaticResource SuccessButtonStyle}" Click="BtnMenuPrint_Click" Margin="0,0,5,0" ToolTip="پرینت رسمی (Ctrl+P)، چاپ کادر دلخواه و چاپ گروهی"/>
 
-                    <Border Width="1" Background="#475569" Margin="2,4,6,4"/>
+                    <Border Width="1" Background="#475569" Margin="1,4,5,4"/>
 
-                    <Button Content="⚙️ تنظیمات" Click="BtnSettings_Click" Margin="0,0,4,0"/>
-                    <Button Content="ℹ️ درباره ما" Click="BtnAbout_Click"/>
+                    <Button x:Name="BtnMenuUrban" Content="🏗️ شهرسازی ▾" Click="BtnMenuUrban_Click" Margin="0,0,4,0" ToolTip="ابزارهای شهرسازی و اصلاحی، پرونده ماده ۱۰۰ و عوارض، ارتفاع و شیب DEM، داشبورد"/>
+                    <Button x:Name="BtnMenuGis" Content="🌐 GIS و نقشه ▾" Click="BtnMenuGis_Click" Margin="0,0,5,0" ToolTip="سرور GIS، ژئورفرنس، GPS زنده، بایگانی و مقایسه پروژه، نشانک‌های مکانی"/>
+
+                    <Border Width="1" Background="#475569" Margin="1,4,5,4"/>
+
+                    <Button x:Name="BtnAiAssistant" Content="✨ هوش مصنوعی" Click="BtnAiAssistant_Click" Margin="0,0,4,0" Background="#1E1B4B" BorderBrush="#6366F1" Foreground="#E0E7FF" ToolTip="دستیار Gemini: گزارش‌نویس رسمی، تشخیص تغییرات ماهواره‌ای، تحلیل عکس میدانی و Copilot"/>
+                    <Button x:Name="BtnCommandPalette" Content="🔍 جستجو (Ctrl+K)" Click="BtnCommandPalette_Click" Margin="0,0,5,0" Background="#0F172A" BorderBrush="#334155" Foreground="#CBD5E1" Padding="10,4" ToolTip="جستجوی سریع فرمان‌ها و پلاک‌ها (Ctrl+K)"/>
+
+                    <Button x:Name="BtnMenuSystem" Content="⚙️ ▾" Click="BtnMenuSystem_Click" Padding="9,4" ToolTip="تنظیمات، افزونه‌ها، بررسی آپدیت و درباره ما"/>
                 </WrapPanel>
 
-                <!-- ردیف دوم: حالت نمایش + ابزارهای تعاملی نقشه -->
+                <!-- ردیف دوم: حالت نمایش، لایه‌ها و ابزارهای ترسیم مستقیم -->
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Border Background="#0F172A" CornerRadius="6" Padding="3" BorderBrush="#334155" BorderThickness="1" Margin="0,0,6,0">
                         <StackPanel Orientation="Horizontal">
@@ -66,14 +65,11 @@
                         </StackPanel>
                     </Border>
 
-                    <ComboBox x:Name="CmbSatProviderToolbar" Width="185" Margin="0,0,3,0" SelectionChanged="CmbSatProviderToolbar_SelectionChanged" ToolTip="انتخاب سرویس‌دهنده ماهواره‌ای، آرشیو تاریخی Wayback یا لایه سفارشی"/>
-                    <Button x:Name="BtnManageMaps" Content="🛰️ نقشه‌ها" Click="BtnManageMaps_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="مدیریت ۱۲ سرویس‌دهنده نقشه، سال آرشیو تاریخی Wayback و لایه پهپاد"/>
-                    <Button x:Name="BtnToggleSwipeOverlay" Content="🌗 مقایسه DWG" Click="BtnToggleSwipeOverlay_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="پرده کشویی مقایسه همزمان طرح DWG روی تصویر ماهواره‌ای"/>
-                    <Button x:Name="BtnOfflineDownload" Content="📥 آفلاین" Click="BtnOfflineDownload_Click" Margin="0,0,4,0" Padding="7,4" FontSize="11.2" ToolTip="ذخیره آفلاین کاشی‌های ماهواره‌ای محدوده فعلی برای بازدید میدانی"/>
-
+                    <ComboBox x:Name="CmbSatProviderToolbar" Width="185" Margin="0,0,4,0" SelectionChanged="CmbSatProviderToolbar_SelectionChanged" ToolTip="انتخاب سرویس‌دهنده ماهواره‌ای، آرشیو تاریخی Wayback یا لایه سفارشی"/>
+                    <Button x:Name="BtnMenuLayers" Content="🛰️ لایه‌ها و مقایسه ▾" Click="BtnMenuLayers_Click" Margin="0,0,5,0" Padding="8,4" FontSize="11.3" ToolTip="مدیریت نقشه‌ها، مقایسه DWG، مقایسه زمانی Wayback، دانلود آفلاین، یافتن کاربری و جستجوی متن DWG"/>
                     <CheckBox x:Name="ChkSyncViewports" Content="🔗 همگام" IsChecked="True" VerticalAlignment="Center" Margin="2,0,6,0" Checked="ChkSyncViewports_Changed" Unchecked="ChkSyncViewports_Changed"/>
 
-                    <Border Width="1" Background="#475569" Margin="2,4,6,4"/>
+                    <Border Width="1" Background="#475569" Margin="1,4,6,4"/>
 
                     <Button x:Name="BtnToolPan" Content="✋ جابجایی" Click="BtnToolPan_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="کلید 1"/>
                     <Button x:Name="BtnToolAddPoint" Content="📍 ثبت نقطه" Click="BtnToolAddPoint_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="کلید 2"/>
@@ -81,15 +77,12 @@
                     <Button x:Name="BtnToolRuler" Content="📏 خط‌کش" Click="BtnToolRuler_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="کلید 4"/>
                     <Button x:Name="BtnToolAngle" Content="📐 زاویه" Click="BtnToolAngle_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="کلید 5"/>
                     <Button x:Name="BtnToolDimension" Content="↔️ دایمنشن" Click="BtnToolDimension_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="کلید 6 — اندازه‌گذاری دائمی شبیه اتوکد (قابل چاپ)"/>
-                    <Button x:Name="BtnToolAddPin" Content="📌 پین" Click="BtnToolAddPin_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="کلید 7 — ثبت یادداشت روی نقشه"/>
-                    <Button x:Name="BtnToolLandUse" Content="🎨 یافتن کاربری" Click="BtnToolLandUse_Click" Margin="0,0,5,0" Padding="7,4" FontSize="11.2" ToolTip="کلید 8 — کلیک روی قطعه برای هایلایت هم‌کاربری در کل نقشه و راهنما"/>
+                    <Button x:Name="BtnToolAddPin" Content="📌 پین" Click="BtnToolAddPin_Click" Margin="0,0,5,0" Padding="7,4" FontSize="11.2" ToolTip="کلید 7 — ثبت یادداشت روی نقشه"/>
 
-                    <Border Width="1" Background="#475569" Margin="2,4,5,4"/>
+                    <Border Width="1" Background="#475569" Margin="1,4,5,4"/>
 
-                    <Button x:Name="BtnToggleDwgSearch" Content="🔎 متن DWG" Click="BtnToggleDwgSearch_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="جستجوی متن داخل DWG (Ctrl+F)"/>
-                    <Button Content="📋 پیست مختصات" Click="BtnPasteCoords_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="خواندن لینک گوگل‌مپ یا مختصات کپی‌شده (Ctrl+V)"/>
                     <Button Content="🔍 کل نقشه" Click="BtnZoomExtents_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="زوم کل نقشه (Home یا Shift+Z)"/>
-                    <Button Content="🎯 زوم محدوده" Click="BtnZoomPoints_Click" Margin="0,0,3,0" Padding="7,4" FontSize="11.2" ToolTip="زوم روی محدوده فعال (کلید Z)"/>
+                    <Button Content="🎯 زوم محدوده" Click="BtnZoomPoints_Click" Margin="0,0,4,0" Padding="7,4" FontSize="11.2" ToolTip="زوم روی محدوده فعال (کلید Z)"/>
                     <Button x:Name="BtnToggleTheme" Content="☀️ بوم روشن" Click="BtnToggleTheme_Click" Padding="7,4" FontSize="11.2"/>
                 </WrapPanel>
             </StackPanel>
@@ -101,8 +94,8 @@
                 <ColumnDefinition Width="415" MinWidth="355"/>
                 <ColumnDefinition Width="4"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="4"/>
-                <ColumnDefinition Width="255" MinWidth="205"/>
+                <ColumnDefinition x:Name="ColLeftSplitter" Width="4"/>
+                <ColumnDefinition x:Name="ColLeftPanel" Width="255" MinWidth="205"/>
             </Grid.ColumnDefinitions>
 
             <!-- پنل راست: مدیریت ۱۰۰۰+ محدوده و مالک + مختصات + نقاط + حریم + محاسبات -->
@@ -127,7 +120,20 @@
                                              ToolTip="جستجوی نام مالک، پلاک، تماس، کاربری، محله یا وضعیت پرونده (Ctrl+K)..."/>
                                     <TextBlock x:Name="TxtFeatureSearchCount" Grid.Column="1" Text="1 مورد" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="6,0,0,0"/>
                                 </Grid>
-                                <ComboBox x:Name="CmbGroupFilter" Height="26" FontSize="10.8" Margin="0,0,0,5" SelectionChanged="CmbGroupFilter_SelectionChanged" ToolTip="فیلتر سریع بر اساس محله/گروه یا وضعیت پرونده"/>
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.2*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="CmbGroupFilter" Grid.Column="0" Height="26" FontSize="10.8" SelectionChanged="CmbGroupFilter_SelectionChanged" ToolTip="فیلتر سریع بر اساس محله/گروه یا وضعیت پرونده"/>
+                                    <ComboBox x:Name="CmbFeatureSort" Grid.Column="2" Height="26" FontSize="10.5" SelectedIndex="0" SelectionChanged="CmbFeatureSort_SelectionChanged" ToolTip="مرتب‌سازی لیست محدوده‌ها">
+                                        <ComboBoxItem Content="جدیدترین اول"/>
+                                        <ComboBoxItem Content="مرتب‌سازی نام"/>
+                                        <ComboBoxItem Content="بزرگ‌ترین مساحت"/>
+                                        <ComboBoxItem Content="فقط قفل‌شده"/>
+                                    </ComboBox>
+                                </Grid>
 
                                 <!-- کنترل سریع نمایش گروهی -->
                                 <Grid Margin="0,0,0,5">
@@ -137,10 +143,13 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="4"/>
                                         <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Button Grid.Column="0" Content="همه روشن" Click="BtnAllFeaturesShow_Click" FontSize="10.5" Padding="4,2"/>
                                     <Button Grid.Column="2" Content="همه خاموش" Click="BtnAllFeaturesHide_Click" FontSize="10.5" Padding="4,2"/>
                                     <Button Grid.Column="4" Content="فقط فعال" Click="BtnOnlyActiveFeature_Click" FontSize="10.5" Padding="4,2"/>
+                                    <Button Grid.Column="6" x:Name="BtnUnselectFeature" Content="لغو انتخاب" Click="BtnUnselectFeature_Click" FontSize="10.5" Padding="4,2" ToolTip="خروج از حالت انتخاب محدوده بدون مخفی کردن پلاک‌ها (Esc)"/>
                                 </Grid>
 
                                 <ListBox x:Name="LstFeatures" MaxHeight="145" Background="#0F172A" BorderBrush="#334155" Foreground="#F8FAFC"
@@ -154,7 +163,7 @@
                                                 <CheckBox IsChecked="{Binding IsVisible}" Click="ChkFeatureVisible_Click" VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="نمایش / مخفی کردن"/>
                                                 <Border Width="11" Height="11" CornerRadius="3" Background="{Binding ColorHex}" BorderBrush="#E2E8F0" BorderThickness="0.7" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="11.5" TextTrimming="CharacterEllipsis"/>
+                                                    <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding LockBadge}" FontSize="11" VerticalAlignment="Center"/><TextBlock Text="{Binding DisplayTitleWithDate}" FontWeight="SemiBold" FontSize="11.5" TextTrimming="CharacterEllipsis"/></StackPanel>
                                                     <TextBlock Text="{Binding DisplaySubtitle}" FontSize="9.8" Foreground="#94A3B8" TextTrimming="CharacterEllipsis"/>
                                                 </StackPanel>
                                             </DockPanel>
@@ -174,6 +183,8 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="4"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBox x:Name="TxtActiveFeatureName" Grid.Column="0" TextChanged="TxtActiveFeatureName_TextChanged" ToolTip="نام محدوده / مالک فعال"/>
                                     <Button Grid.Column="2" Content="📝 مشخصات" Padding="7,4" FontSize="11" Click="BtnEditFeatureDetails_Click" ToolTip="ویرایش نام مالک، تماس، پلاک، کاربری، نشانی و توضیحات (F2)"/>
@@ -181,7 +192,8 @@
                                     <Button x:Name="BtnCycleFeatureColor" Grid.Column="6" Padding="6,4" Click="BtnCycleFeatureColor_Click" ToolTip="تغییر رنگ محدوده">
                                         <Border x:Name="ActiveFeatureColorDot" Width="13" Height="13" CornerRadius="3" Background="#38BDF8" BorderBrush="White" BorderThickness="0.8"/>
                                     </Button>
-                                    <Button Grid.Column="8" Content="🗑️" Style="{StaticResource DangerButtonStyle}" Padding="7,4" Click="BtnDeleteFeature_Click" ToolTip="حذف این محدوده"/>
+                                    <Button x:Name="BtnLockFeature" Grid.Column="8" Content="🔓" Padding="7,4" Click="BtnLockFeature_Click" ToolTip="قفل / بازکردن محدوده برای جلوگیری از ویرایش تصادفی"/>
+                                    <Button Grid.Column="10" Content="🗑️" Style="{StaticResource DangerButtonStyle}" Padding="7,4" Click="BtnDeleteFeature_Click" ToolTip="حذف این محدوده"/>
                                 </Grid>
 
                                 <Border x:Name="BannerOverlapWarning" Visibility="Collapsed" Background="#7F1D1D" CornerRadius="6" Padding="8,5" Margin="0,4,0,0" BorderBrush="#F87171" BorderThickness="0.8">
@@ -404,6 +416,14 @@
                                 Background="#CC0F172A" CornerRadius="5" BorderBrush="#10B981" BorderThickness="0.8">
                             <TextBlock Text="🌍 تصویر ماهواره‌ای زمین" FontSize="11" Foreground="#34D399" FontWeight="SemiBold" FlowDirection="RightToLeft"/>
                         </Border>
+                        <Border x:Name="TemporalCompareBar" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,34" Padding="8,5"
+                                Background="#EB0F172A" CornerRadius="7" BorderBrush="#FBBF24" BorderThickness="1.2" FlowDirection="RightToLeft">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="🕰️ سال مقایسه:" FontSize="11" Foreground="#FEF08A" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <ComboBox x:Name="CmbTemporalYear" Width="190" Height="26" FontSize="10.8" SelectionChanged="CmbTemporalYear_SelectionChanged"/>
+                                <Button Content="✕ بستن" Click="BtnToggleTemporalSwipe_Click" Padding="7,3" FontSize="10.5" Margin="6,0,0,0"/>
+                            </StackPanel>
+                        </Border>
                     </Grid>
                 </Grid>
 
@@ -463,6 +483,19 @@
                     </StackPanel>
                 </Border>
 
+                <!-- دکمه باز کردن مجدد پنل سمت چپ در حالت جمع‌شده -->
+                <Button x:Name="BtnExpandLeftPanel" Visibility="Collapsed"
+                        HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0"
+                        Padding="5,14" FontSize="11" FontWeight="Bold"
+                        Background="#E61E293B" BorderBrush="#38BDF8" BorderThickness="0,1,1,1"
+                        Click="BtnExpandLeftPanel_Click"
+                        ToolTip="باز کردن پنل مدیریت لایه‌ها و تنظیمات (F9)">
+                    <StackPanel>
+                        <TextBlock Text="▶" HorizontalAlignment="Center" Foreground="#38BDF8"/>
+                        <TextBlock Text="لایه‌ها" FontSize="10" Margin="0,4,0,0" Foreground="#E2E8F0"/>
+                    </StackPanel>
+                </Button>
+
                 <!-- لایه بارگذاری -->
                 <Border x:Name="OverlayLoading" Visibility="Collapsed" Background="#AA0F172A">
                     <Border Background="#1E293B" CornerRadius="10" Padding="24,16" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -475,10 +508,10 @@
                 </Border>
             </Grid>
 
-            <GridSplitter Grid.Column="3" Width="4" HorizontalAlignment="Stretch" Background="#334155"/>
+            <GridSplitter x:Name="LeftPanelSplitter" Grid.Column="3" Width="4" HorizontalAlignment="Stretch" Background="#334155"/>
 
-            <!-- پنل چپ: مدیریت لایه‌های DWG -->
-            <Border Grid.Column="4" Background="{StaticResource PanelBgBrush}" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="1,0,0,0" Padding="10">
+            <!-- پنل چپ: مدیریت لایه‌های DWG (جمع‌شونده) -->
+            <Border x:Name="LeftLayersPanel" Grid.Column="4" Background="{StaticResource PanelBgBrush}" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="1,0,0,0" Padding="10">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -487,16 +520,23 @@
                     </Grid.RowDefinitions>
 
                     <StackPanel Grid.Row="0" Margin="0,0,0,8">
-                        <TextBlock Text="مدیریت لایه‌های نقشه (DWG)" FontWeight="Bold" FontSize="12.5" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock Text="مدیریت لایه‌های نقشه (DWG)" FontWeight="Bold" FontSize="12" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                            <Button x:Name="BtnCollapseLeftPanel" Content="◀" DockPanel.Dock="Left" Padding="6,2" FontSize="10.5"
+                                    Click="BtnCollapseLeftPanel_Click" ToolTip="جمع‌کردن پنل سمت چپ برای نمایش بزرگ‌تر نقشه (F9)"/>
+                        </DockPanel>
                         <TextBlock x:Name="TxtLoadedCadFile" Text="هیچ فایل نقشه‌ای باز نشده است" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,0,6"/>
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="4"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="4"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="همه روشن" Click="BtnAllLayersOn_Click" FontSize="11" Padding="6,3"/>
-                            <Button Grid.Column="2" Content="همه خاموش" Click="BtnAllLayersOff_Click" FontSize="11" Padding="6,3"/>
+                            <Button Grid.Column="0" Content="همه روشن" Click="BtnAllLayersOn_Click" FontSize="10.5" Padding="4,3"/>
+                            <Button Grid.Column="2" Content="همه خاموش" Click="BtnAllLayersOff_Click" FontSize="10.5" Padding="4,3"/>
+                            <Button x:Name="BtnIsolateLayer" Grid.Column="4" Content="ایزوله" Click="BtnIsolateLayer_Click" FontSize="10.5" Padding="4,3" ToolTip="نمایش فقط لایه انتخاب‌شده در لیست"/>
                         </Grid>
                         <TextBox x:Name="TxtLayerSearch" TextChanged="TxtLayerSearch_TextChanged" ToolTip="جستجوی نام لایه..."/>
                     </StackPanel>

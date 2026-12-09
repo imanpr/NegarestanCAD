@@ -16,6 +16,13 @@ public static class PersianTextHelper
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
     }
 
+    public static string GetTodayShamsiCompact()
+    {
+        var pc = new System.Globalization.PersianCalendar();
+        var now = DateTime.Now;
+        return $"{pc.GetYear(now):0000}{pc.GetMonth(now):00}{pc.GetDayOfMonth(now):00}";
+    }
+
     public static string GetTodayShamsi(bool persianDigits = false)
     {
         var now = DateTime.Now;

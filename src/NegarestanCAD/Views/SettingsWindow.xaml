@@ -186,7 +186,9 @@
                         </Grid>
 
                         <CheckBox x:Name="ChkAutoOverlap" Content="تشخیص خودکار همپوشانی (تداخل املاک) هنگام ویرایش" Margin="0,0,0,5"/>
-                        <CheckBox x:Name="ChkDefaultExportAll" Content="در خروجی‌های چندمحدوده‌ای، پیش‌فرض روی «همه محدوده‌های روشن» باشد"/>
+                                                <CheckBox x:Name="ChkDefaultExportAll" Content="در خروجی‌های چندمحدوده‌ای، پیش‌فرض روی «همه محدوده‌های روشن» باشد" Margin="0,0,0,8"/>
+                        <TextBlock Text="کلید هوش مصنوعی Gemini Vision (اختیاری — برای خواندن دقیق‌تر عکس‌های کج یا تار برگه‌های UTM):" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                        <TextBox x:Name="TxtVisionApiKey" FlowDirection="LeftToRight" ToolTip="در صورت خالی بودن، از OCR آفلاین ویندوز استفاده می‌شود."/>
                     </StackPanel>
                 </Border>
             </StackPanel>

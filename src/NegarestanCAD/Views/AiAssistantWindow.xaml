@@ -1,0 +1,144 @@
+<Window x:Class="NegarestanCAD.Views.AiAssistantWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="دستیار هوش مصنوعی نگارستان کَد (Google Gemini)"
+        Width="820" Height="610"
+        MinWidth="700" MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        FlowDirection="RightToLeft"
+        Background="#0F172A">
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#1E293B" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+            <DockPanel>
+                <StackPanel>
+                    <TextBlock Text="✨ دستیار هوشمند شهرسازی و نقشه (Google AI Studio — Gemini)" FontSize="14.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                    <TextBlock x:Name="TxtApiStatus" Text="" FontSize="11.5" Foreground="#94A3B8" Margin="0,3,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <TabControl Grid.Row="1">
+            <!-- تب ۱: دستیار چت پروژه (Copilot) -->
+            <TabItem Header="💬 دستیار پروژه (Copilot)">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBox x:Name="TxtCopilotOutput" Grid.Row="0" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" Background="#0F172A" Foreground="#E2E8F0" Padding="10"
+                             Text="سؤال خود درباره محدوده‌ها، مساحت‌ها، تداخل‌ها یا ضوابط پروژه را بپرسید..."/>
+                    <Grid Grid.Row="1" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="TxtCopilotQuestion" Grid.Column="0" ToolTip="مثلاً: کدام پلاک‌ها بیش از ۵۰۰ متر مساحت دارند یا در حریم هستند؟"/>
+                        <Button x:Name="BtnAskCopilot" Grid.Column="2" Content="ارسال سؤال" Style="{StaticResource PrimaryButtonStyle}" Click="BtnAskCopilot_Click" Padding="14,6"/>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- تب ۲: نگارش خودکار نامه و گزارش کارشناسی -->
+            <TabItem Header="📝 گزارش‌نویس رسمی">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <TextBlock Text="نوع متن اداری:" VerticalAlignment="Center" Foreground="#94A3B8" Margin="0,0,8,0"/>
+                        <ComboBox x:Name="CmbReportKind" Width="260" SelectedIndex="0" Margin="0,0,8,0">
+                            <ComboBoxItem Content="گزارش کارشناسی بازدید و وضعیت ملک"/>
+                            <ComboBoxItem Content="پاسخ رسمی استعلام اداره ثبت اسناد"/>
+                            <ComboBoxItem Content="لایحه فنی جهت طرح در کمیسیون ماده ۱۰۰"/>
+                            <ComboBoxItem Content="گزارش بررسی پروانه ساختمانی و اصلاحی"/>
+                        </ComboBox>
+                        <Button x:Name="BtnGenerateReport" Content="✨ تولید متن رسمی" Style="{StaticResource PrimaryButtonStyle}" Click="BtnGenerateReport_Click" Padding="14,6"/>
+                    </StackPanel>
+                    <TextBox x:Name="TxtGeneratedReport" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" Background="#0F172A" Foreground="#F8FAFC" Padding="10"/>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,8,0,0">
+                        <Button Content="📋 کپی متن" Click="BtnCopyReport_Click" Margin="0,0,8,0" Padding="12,5"/>
+                        <Button Content="💾 درج در توضیحات محدوده فعال" Style="{StaticResource SuccessButtonStyle}" Click="BtnSaveReportToNotes_Click" Padding="12,5"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- تب ۳: تشخیص ساخت‌وساز ماهواره‌ای -->
+            <TabItem Header="🛰️ تشخیص تغییرات ماهواره‌ای">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="تصویر قدیم:" VerticalAlignment="Center" Foreground="#94A3B8" Margin="0,0,8,0"/>
+                        <TextBox x:Name="TxtOldSatPath" Grid.Column="1" IsReadOnly="True" FlowDirection="LeftToRight" Margin="0,0,6,0"/>
+                        <Button Grid.Column="2" Content="انتخاب تصویر قدیم..." Click="BtnPickOldSat_Click" Padding="10,5"/>
+                    </Grid>
+                    <Grid Grid.Row="1" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="تصویر جدید:" VerticalAlignment="Center" Foreground="#94A3B8" Margin="0,0,8,0"/>
+                        <TextBox x:Name="TxtNewSatPath" Grid.Column="1" IsReadOnly="True" FlowDirection="LeftToRight" Margin="0,0,6,0"/>
+                        <Button Grid.Column="2" Content="انتخاب تصویر جدید..." Click="BtnPickNewSat_Click" Padding="10,5"/>
+                        <Button x:Name="BtnCompareSatAi" Grid.Column="4" Content="🔍 تحلیل تغییرات" Style="{StaticResource PrimaryButtonStyle}" Click="BtnCompareSatAi_Click" Padding="12,5"/>
+                    </Grid>
+                    <TextBox x:Name="TxtSatDiffResult" Grid.Row="2" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" Background="#0F172A" Foreground="#E2E8F0" Padding="10"
+                             Text="دو تصویر ماهواره‌ای یا هوایی (قدیم و جدید) از ملک انتخاب کنید تا هوش مصنوعی ساخت‌وساز، دیوارکشی یا پیشروی جدید را گزارش دهد."/>
+                </Grid>
+            </TabItem>
+
+            <!-- تب ۴: تحلیل عکس بازدید میدانی -->
+            <TabItem Header="📷 تحلیل عکس میدانی">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="TxtFieldPhotoPath" Grid.Column="0" IsReadOnly="True" FlowDirection="LeftToRight"/>
+                        <Button Grid.Column="2" Content="انتخاب عکس بازدید..." Click="BtnPickFieldPhoto_Click" Padding="10,5"/>
+                        <Button x:Name="BtnAnalyzeFieldPhoto" Grid.Column="4" Content="✨ تحلیل عکس" Style="{StaticResource PrimaryButtonStyle}" Click="BtnAnalyzeFieldPhoto_Click" Padding="12,5"/>
+                    </Grid>
+                    <TextBox x:Name="TxtFieldPhotoResult" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto" Background="#0F172A" Foreground="#F8FAFC" Padding="10"/>
+                    <Button Grid.Row="2" Content="➕ ثبت به عنوان سابقه بازدید در پرونده ماده ۱۰۰ ملک فعال" Style="{StaticResource SuccessButtonStyle}"
+                            HorizontalAlignment="Left" Margin="0,8,0,0" Click="BtnSaveFieldAnalysisToHistory_Click" Padding="12,5"/>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <Button Grid.Row="2" Content="بستن" IsCancel="True" HorizontalAlignment="Left" Padding="16,6" Margin="0,10,0,0"/>
+    </Grid>
+</Window>

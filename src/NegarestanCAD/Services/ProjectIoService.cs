@@ -33,7 +33,7 @@ public static class ProjectIoService
     /// <summary>ذخیره اتمی ضد خرابی در قطعی برق: نوشتن در .tmp ← ساخت .bak ← جایگزینی ایمن</summary>
     public static void SaveProject(string filePath, ProjectDocument project)
     {
-        project.FormatVersion = "1.5";
+        project.FormatVersion = "1.7";
         project.SavedAtUtc = DateTime.UtcNow;
 
         // در پروژه‌های بالای ۱۰۰ محدوده برای سرعت و حجم کمتر از JSON فشرده استفاده می‌شود
@@ -101,6 +101,7 @@ public static class ProjectIoService
 
         doc.Dimensions ??= new List<CadDimensionItem>();
         doc.Pins ??= new List<MapAnnotationPin>();
+        doc.GeoreferencedOverlays ??= new List<GeoreferencedImageOverlay>();
 
         if (doc.Features != null && doc.Features.Count > 0)
         {
@@ -289,6 +290,8 @@ public static class ProjectIoService
             ".kml" or ".kmz" => ParseKmlOrKmzFeatures(filePath, defaultZone),
             ".geojson" or ".json" => GisExchangeService.ImportGeoJson(filePath, defaultZone, defaultNorthern),
             ".shp" => GisExchangeService.ImportShapefile(filePath, defaultZone, defaultNorthern),
+            ".gpx" => ParseGpxFeatures(filePath, defaultZone),
+            ".gsi" => ParseLeicaGsiFeatures(filePath, defaultZone, defaultNorthern),
             _ => ParseCsvOrTxtFeatures(filePath, defaultZone, defaultNorthern)
         };
     }
@@ -837,4 +840,175 @@ public static class ProjectIoService
         wb.SaveAs(filePath);
     }
 
+
+    #region بازیابی خودکار پس از قطعی برق / کرش (Crash Recovery v1.7.0)
+
+    public static string AutoBackupFilePath =>
+        Path.Combine(SettingsService.AppDataDirectory, "AutoBackup", "LastAutoBackup.cadproj");
+
+    private static string SessionLockFilePath =>
+        Path.Combine(SettingsService.AppDataDirectory, "AutoBackup", "session.active");
+
+    public static void MarkSessionActive()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SessionLockFilePath)!);
+            File.WriteAllText(SessionLockFilePath, DateTime.UtcNow.ToString("O"));
+        }
+        catch { }
+    }
+
+    public static void MarkSessionClosedCleanly()
+    {
+        try
+        {
+            if (File.Exists(SessionLockFilePath)) File.Delete(SessionLockFilePath);
+        }
+        catch { }
+    }
+
+    public static bool HasUnrecoveredCrashBackup()
+    {
+        try
+        {
+            return File.Exists(SessionLockFilePath) && File.Exists(AutoBackupFilePath);
+        }
+        catch { return false; }
+    }
+
+    #endregion
+
+    #region ایمپورت GPX (GPS دستی/موبایل) و Leica GSI (دوربین توتال‌استیشن)
+
+    private static List<SurveyFeature> ParseGpxFeatures(string filePath, int defaultZone)
+    {
+        var features = new List<SurveyFeature>();
+        var doc = XDocument.Load(filePath);
+
+        // 1. Tracks (<trk>) & Routes (<rte>)
+        int idx = 0;
+        foreach (var trk in doc.Descendants().Where(e => e.Name.LocalName is "trk" or "rte"))
+        {
+            string name = trk.Elements().FirstOrDefault(e => e.Name.LocalName == "name")?.Value?.Trim()
+                          ?? $"مسیر GPX {++idx}";
+            var pts = trk.Descendants().Where(e => e.Name.LocalName is "trkpt" or "rtept").ToList();
+            if (pts.Count == 0) continue;
+
+            var feat = new SurveyFeature
+            {
+                Name = name,
+                IsClosedPolygon = pts.Count >= 3,
+                ColorHex = SurveyFeature.PickPaletteColor(features.Count)
+            };
+            foreach (var pt in pts)
+            {
+                if (double.TryParse(pt.Attribute("lat")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double lat) &&
+                    double.TryParse(pt.Attribute("lon")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double lon))
+                {
+                    var u = CoordinateConverter.LatLonToUtm(lat, lon, defaultZone);
+                    feat.Points.Add(new SurveyPoint
+                    {
+                        Latitude = lat, Longitude = lon,
+                        Easting = Math.Round(u.Easting, 3), Northing = Math.Round(u.Northing, 3),
+                        UtmZone = u.Zone, IsNorthernHemisphere = u.IsNorthern
+                    });
+                }
+            }
+            if (feat.Points.Count > 0)
+            {
+                GeometryCalculator.ReindexAndRelabel(feat.Points);
+                feat.Metrics = GeometryCalculator.CalculateMetrics(feat.Points, feat.IsClosedPolygon);
+                feat.UpdateBounds();
+                features.Add(feat);
+            }
+        }
+
+        // 2. Waypoints (<wpt>)
+        var wpts = doc.Descendants().Where(e => e.Name.LocalName == "wpt").ToList();
+        if (wpts.Count > 0)
+        {
+            var feat = new SurveyFeature
+            {
+                Name = Path.GetFileNameWithoutExtension(filePath) + " (Waypoints)",
+                IsClosedPolygon = wpts.Count >= 3,
+                ColorHex = SurveyFeature.PickPaletteColor(features.Count)
+            };
+            foreach (var pt in wpts)
+            {
+                if (double.TryParse(pt.Attribute("lat")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double lat) &&
+                    double.TryParse(pt.Attribute("lon")?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double lon))
+                {
+                    var u = CoordinateConverter.LatLonToUtm(lat, lon, defaultZone);
+                    string lbl = pt.Elements().FirstOrDefault(e => e.Name.LocalName == "name")?.Value?.Trim() ?? string.Empty;
+                    feat.Points.Add(new SurveyPoint
+                    {
+                        Label = lbl, Latitude = lat, Longitude = lon,
+                        Easting = Math.Round(u.Easting, 3), Northing = Math.Round(u.Northing, 3),
+                        UtmZone = u.Zone, IsNorthernHemisphere = u.IsNorthern
+                    });
+                }
+            }
+            if (feat.Points.Count > 0)
+            {
+                GeometryCalculator.ReindexAndRelabel(feat.Points);
+                feat.Metrics = GeometryCalculator.CalculateMetrics(feat.Points, feat.IsClosedPolygon);
+                feat.UpdateBounds();
+                features.Add(feat);
+            }
+        }
+
+        return features;
+    }
+
+    private static List<SurveyFeature> ParseLeicaGsiFeatures(string filePath, int defaultZone, bool defaultNorthern)
+    {
+        var feat = new SurveyFeature
+        {
+            Name = Path.GetFileNameWithoutExtension(filePath) + " (TotalStation)",
+            IsClosedPolygon = true,
+            ColorHex = SurveyFeature.PickPaletteColor(0)
+        };
+
+        foreach (string line in File.ReadAllLines(filePath, Encoding.UTF8))
+        {
+            var tokens = line.Split(new[] { ' ', '	' }, StringSplitOptions.RemoveEmptyEntries);
+            double? east = null, north = null;
+            string? lbl = null;
+            foreach (var tok in tokens)
+            {
+                string clean = tok.TrimStart('*');
+                if (clean.StartsWith("11") && clean.Length > 7)
+                    lbl = clean.Substring(7).TrimStart('0');
+                else if (clean.StartsWith("81") && clean.Length > 7 &&
+                         double.TryParse(clean.Substring(7), NumberStyles.Float, CultureInfo.InvariantCulture, out double eMm))
+                    east = eMm / 1000.0;
+                else if (clean.StartsWith("82") && clean.Length > 7 &&
+                         double.TryParse(clean.Substring(7), NumberStyles.Float, CultureInfo.InvariantCulture, out double nMm))
+                    north = nMm / 1000.0;
+            }
+            if (east.HasValue && north.HasValue)
+            {
+                var g = CoordinateConverter.UtmToLatLon(east.Value, north.Value, defaultZone, defaultNorthern);
+                feat.Points.Add(new SurveyPoint
+                {
+                    Label = string.IsNullOrWhiteSpace(lbl) ? "P" : lbl,
+                    Easting = Math.Round(east.Value, 3),
+                    Northing = Math.Round(north.Value, 3),
+                    Latitude = g.Latitude,
+                    Longitude = g.Longitude,
+                    UtmZone = defaultZone,
+                    IsNorthernHemisphere = defaultNorthern
+                });
+            }
+        }
+
+        if (feat.Points.Count == 0) return new List<SurveyFeature>();
+        GeometryCalculator.ReindexAndRelabel(feat.Points);
+        feat.Metrics = GeometryCalculator.CalculateMetrics(feat.Points, feat.IsClosedPolygon);
+        feat.UpdateBounds();
+        return new List<SurveyFeature> { feat };
+    }
+
+    #endregion
 }

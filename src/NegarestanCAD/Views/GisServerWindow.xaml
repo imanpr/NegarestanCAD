@@ -1,0 +1,136 @@
+<Window x:Class="NegarestanCAD.Views.GisServerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="اتصال به سامانه‌های GIS سازمانی (WMS / WFS / ArcGIS REST / PostGIS)"
+        Width="760" Height="600"
+        WindowStartupLocation="CenterOwner"
+        FlowDirection="RightToLeft"
+        FontFamily="{StaticResource VazirmatnFont}"
+        Background="{StaticResource AppBgBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="{StaticResource PanelBgBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+            <StackPanel>
+                <TextBlock Text="🌐 درگاه اتصال دوطرفه به GIS سازمانی و پایگاه داده تیمی" FontSize="14.5" FontWeight="Bold" Foreground="#38BDF8"/>
+                <TextBlock Text="به سرورهای GeoServer / ArcGIS Server سازمان متصل شوید، لایه‌های برداری دریافت کنید، یا با پایگاه داده تیمی و PostGIS همگام شوید." FontSize="11" Foreground="#94A3B8" Margin="0,3,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <TabControl Grid.Row="1">
+            <!-- تب ۱: سرویس‌های آنلاین WMS / WFS / ArcGIS REST -->
+            <TabItem Header="📡 سرورهای آنلاین (WMS / WFS / REST)">
+                <Grid Margin="4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="#0F172A" CornerRadius="8" Padding="10" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="افزودن اتصال جدید به سرور GIS" FontWeight="Bold" FontSize="12" Foreground="#38BDF8" Margin="0,0,0,8"/>
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="135"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="نام اتصال" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="TxtSrvName" Text="سرور GIS شهرداری"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="نوع سرویس" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2"/>
+                                    <ComboBox x:Name="CmbSrvType">
+                                        <ComboBoxItem Content="WMS (لایه تصویری)" IsSelected="True"/>
+                                        <ComboBoxItem Content="WFS (عوارض برداری)"/>
+                                        <ComboBoxItem Content="ArcGIS REST"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="نام لایه (برای WMS/WFS)" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="TxtSrvLayer" FlowDirection="LeftToRight" ToolTip="مثلاً city:parcels"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="آدرس سرویس (URL)" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="TxtSrvUrl" FlowDirection="LeftToRight" ToolTip="https://gis.mycity.ir/geoserver/wms یا .../FeatureServer/0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="توکن / کلید (اختیاری)" FontSize="10.5" Foreground="#94A3B8" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="TxtSrvToken" FlowDirection="LeftToRight"/>
+                                </StackPanel>
+                                <Button Grid.Column="4" Content="➕ افزودن" Style="{StaticResource SuccessButtonStyle}" VerticalAlignment="Bottom" Click="BtnAddServer_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <ListBox x:Name="LstServers" Grid.Row="1" DisplayMemberPath="DisplayLine" Margin="0,0,0,10"/>
+
+                    <StackPanel Grid.Row="2" Orientation="Horizontal">
+                        <Button Content="🗺️ نمایش لایه WMS روی نقشه" Style="{StaticResource PrimaryButtonStyle}" Click="BtnLoadWms_Click" Margin="0,0,6,0"/>
+                        <Button Content="📥 دریافت عوارض برداری (WFS / REST)" Style="{StaticResource SuccessButtonStyle}" Click="BtnFetchVector_Click" Margin="0,0,6,0"/>
+                        <Button Content="🧹 پاک‌کردن لایه WMS" Click="BtnClearWms_Click" Margin="0,0,6,0"/>
+                        <Button Content="🗑️ حذف" Style="{StaticResource DangerButtonStyle}" Click="BtnDeleteServer_Click"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- تب ۲: پایگاه داده تیمی (.ngdb) و PostGIS (.sql) -->
+            <TabItem Header="🗄️ دیتابیس تیمی و PostGIS">
+                <StackPanel Margin="6">
+                    <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,12" BorderBrush="#334155" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="۱. همگام‌سازی پایگاه داده مشترک تیمی روی شبکه داخلی (.ngdb)" FontWeight="Bold" FontSize="12.5" Foreground="#38BDF8" Margin="0,0,0,4"/>
+                            <TextBlock Text="چند کارشناس می‌توانند به یک فایل مشترک روی سرور یا پوشه اشتراکی شبکه متصل شوند و محدوده‌های ثبت‌شده را بدون تداخل با هم همگام‌سازی کنند." FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtSharedDbPath" Grid.Column="0" FlowDirection="LeftToRight" ToolTip="\\Server\GIS\CityParcels.ngdb"/>
+                                <Button Grid.Column="2" Content="📁 انتخاب مسیر" Click="BtnBrowseSharedDb_Click"/>
+                            </Grid>
+                            <Button Content="🔄 همگام‌سازی دوطرفه با دیتابیس تیمی" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Right" Click="BtnSyncSharedDb_Click"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="#0F172A" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="۲. خروجی مستقیم اسکریپت PostGIS (.sql)" FontWeight="Bold" FontSize="12.5" Foreground="#34D399" Margin="0,0,0,4"/>
+                            <TextBlock Text="تولید فایل SQL استاندارد همراه با CREATE TABLE و دستور ST_GeomFromText(..., 4326) جهت ورود مستقیم تمام املاک به PostgreSQL / PostGIS." FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBlock Text="نام جدول در PostGIS:" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#CBD5E1"/>
+                                <TextBox x:Name="TxtPostGisTable" Width="220" FlowDirection="LeftToRight" Text="negarestan_parcels"/>
+                            </StackPanel>
+                            <Button Content="🐘 خروجی اسکریپت PostGIS (.sql)" Style="{StaticResource SuccessButtonStyle}" HorizontalAlignment="Right" Click="BtnExportPostGis_Click"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </TabItem>
+        </TabControl>
+
+        <DockPanel Grid.Row="2" Margin="0,10,0,0">
+            <TextBlock x:Name="TxtStatus" Text="آماده اتصال..." VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11.5"/>
+            <Button Content="بستن" IsCancel="True" DockPanel.Dock="Left" Padding="18,6"/>
+        </DockPanel>
+    </Grid>
+</Window>

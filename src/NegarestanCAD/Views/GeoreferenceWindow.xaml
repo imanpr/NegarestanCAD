@@ -1,0 +1,106 @@
+<Window x:Class="NegarestanCAD.Views.GeoreferenceWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ژئورفرنس نقشه اسکن‌شده و عکس هوایی قدیمی — نگارستان کَد"
+        Width="860" Height="640"
+        WindowStartupLocation="CenterOwner"
+        FlowDirection="RightToLeft"
+        FontFamily="{StaticResource VazirmatnFont}"
+        Background="{StaticResource AppBgBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="{StaticResource PanelBgBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+            <DockPanel>
+                <StackPanel>
+                    <TextBlock Text="🗺️ ژئورفرنس نقشه اسکن‌شده / عکس هوایی (حداقل ۳ نقطه کنترل)" FontSize="14" FontWeight="Bold" Foreground="#38BDF8"/>
+                    <TextBlock Text="تصویر را باز کنید، روی هر گوشه مشخص در تصویر کلیک کنید و مختصات UTM متناظر آن را وارد کرده و ثبت کنید." FontSize="11" Foreground="#94A3B8" Margin="0,2,0,0"/>
+                </StackPanel>
+                <Button Content="🖼️ انتخاب تصویر نقشه" Style="{StaticResource PrimaryButtonStyle}" DockPanel.Dock="Left" VerticalAlignment="Center" Click="BtnSelectImage_Click"/>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.35*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="1.0*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- پیش‌نمایش تصویر برای کلیک نقاط کنترل -->
+            <Border Grid.Column="0" Background="#0F172A" CornerRadius="8" BorderBrush="#334155" BorderThickness="1" Padding="6">
+                <Grid>
+                    <Image x:Name="ImgPreview" Stretch="Uniform" Cursor="Cross" MouseLeftButtonDown="ImgPreview_MouseLeftButtonDown"/>
+                    <TextBlock x:Name="TxtImageHint" Text="برای شروع روی «انتخاب تصویر نقشه» کلیک کنید" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#64748B"/>
+                </Grid>
+            </Border>
+
+            <!-- کنترل‌های ثبت نقاط کنترل و لایه‌های موجود -->
+            <StackPanel Grid.Column="2">
+                <Border Background="{StaticResource CardBgBrush}" CornerRadius="8" Padding="10" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="ثبت نقطه کنترل (GCP)" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="پیکسل X (کلیک روی عکس)" FontSize="10" Foreground="#94A3B8"/>
+                                <TextBox x:Name="TxtPx" FlowDirection="LeftToRight"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="پیکسل Y (کلیک روی عکس)" FontSize="10" Foreground="#94A3B8"/>
+                                <TextBox x:Name="TxtPy" FlowDirection="LeftToRight"/>
+                            </StackPanel>
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="UTM X (Easting)" FontSize="10" Foreground="#94A3B8"/>
+                                <TextBox x:Name="TxtUtmX" FlowDirection="LeftToRight"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="UTM Y (Northing)" FontSize="10" Foreground="#94A3B8"/>
+                                <TextBox x:Name="TxtUtmY" FlowDirection="LeftToRight"/>
+                            </StackPanel>
+                        </Grid>
+                        <DockPanel Margin="0,2,0,0">
+                            <ComboBox x:Name="CmbPickActiveVertex" Width="150" SelectionChanged="CmbPickActiveVertex_SelectionChanged" ToolTip="پر کردن سریع مختصات از گوشه‌های محدوده فعال"/>
+                            <Button Content="➕ ثبت نقطه کنترل" Style="{StaticResource PrimaryButtonStyle}" DockPanel.Dock="Left" Click="BtnAddGcp_Click"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="نقاط کنترل ثبت‌شده (حداقل ۳ نقطه):" FontSize="11" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+                <ListBox x:Name="LstGcps" Height="115" Margin="0,0,0,8"/>
+
+                <DockPanel Margin="0,0,0,8">
+                    <TextBlock Text="شفافیت لایه:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Slider x:Name="SldOpacity" Minimum="0.15" Maximum="1.0" Value="0.65"/>
+                </DockPanel>
+
+                <Button Content="✅ محاسبه و افزودن به نقشه (CAD و ماهواره)" Style="{StaticResource SuccessButtonStyle}" Click="BtnApplyOverlay_Click" Margin="0,0,0,10"/>
+
+                <TextBlock Text="لایه‌های ژئورفرنس‌شده فعلی پروژه:" FontSize="11" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+                <ListBox x:Name="LstOverlays" Height="85" DisplayMemberPath="Name" Margin="0,0,0,6"/>
+                <Button Content="🗑️ حذف لایه انتخابی" Style="{StaticResource DangerButtonStyle}" HorizontalAlignment="Right" Click="BtnDeleteOverlay_Click"/>
+            </StackPanel>
+        </Grid>
+
+        <DockPanel Grid.Row="2" Margin="0,10,0,0">
+            <TextBlock x:Name="TxtRmsInfo" Text="خطای RMS پس از ثبت حداقل ۳ نقطه محاسبه می‌شود." VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11"/>
+            <Button Content="بستن" IsCancel="True" DockPanel.Dock="Left" Padding="18,6"/>
+        </DockPanel>
+    </Grid>
+</Window>

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using NegarestanCAD.Models;
 using NegarestanCAD.Services;
 
@@ -55,6 +56,17 @@ public class SatelliteMapControl : FrameworkElement
     public event Action? PointDragStarted;
     public event Action<int, double, double>? PointDragged;
     public event Action<string>? MeasurementUpdated;
+    public event Action<double, double, double, double>? PlotWindowSelected;
+    public bool IsPlotWindowMode { get; set; }
+    private (double Lat, double Lon)? _liveGpsGeo;
+    public void SetLiveGpsLocation(double? lat, double? lon)
+    {
+        _liveGpsGeo = (lat.HasValue && lon.HasValue) ? (lat.Value, lon.Value) : null;
+        InvalidateVisual();
+    }
+    private bool _isDrawingPlotRect;
+    private Point _plotRectStart;
+    private Point _plotRectCurrent;
     public event Action<string>? FeatureSelectedByClick;
     public event Action<double, double, double, double, double>? DimensionCreated;
     public event Action<string?>? DimensionSelected;
@@ -72,6 +84,16 @@ public class SatelliteMapControl : FrameworkElement
     public bool EnableDwgSwipeOverlay { get; set; }
     public double DwgOverlayOpacity { get; set; } = 0.72;
     public double SwipeSplitRatio { get; set; } = 0.55;
+
+    // امکانات نسخه 1.7.0: اسلایدر مقایسه زمانی ماهواره، لایه WMS و تصاویر ژئورفرنس‌شده
+    public bool EnableTemporalSwipe { get; set; }
+    public string TemporalWaybackReleaseId { get; set; } = "13161";
+    public string TemporalCompareLabel { get; set; } = "آرشیو ۲۰۱۸";
+    public BitmapImage? WmsOverlayImage { get; set; }
+    public (double minLat, double maxLat, double minLon, double maxLon) WmsOverlayBounds { get; set; }
+    public double WmsOverlayOpacity { get; set; } = 0.72;
+    public IReadOnlyList<GeoreferencedImageOverlay> GeoreferencedOverlays { get; set; } = Array.Empty<GeoreferencedImageOverlay>();
+    private readonly Dictionary<string, BitmapImage> _geoOverlayBitmapCache = new(StringComparer.OrdinalIgnoreCase);
     private bool _isDraggingSwipeHandle;
     private string? _draggingDimId;
     private string? _draggingPinId;
@@ -235,11 +257,23 @@ public class SatelliteMapControl : FrameworkElement
         base.OnMouseDown(e);
         Focus();
         Point pos = e.GetPosition(this);
+        if (IsPlotWindowMode && e.ChangedButton == MouseButton.Left)
+        {
+            _isDrawingPlotRect = true;
+            _plotRectStart = pos;
+            _plotRectCurrent = pos;
+            CaptureMouse();
+            Cursor = Cursors.Cross;
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
 
         if (e.ChangedButton == MouseButton.Left &&
             (ToolMode == CanvasToolMode.Pan || ToolMode == CanvasToolMode.AddPoint))
         {
-            int hitIdx = FindActiveFeaturePointAt(pos, 14.0);
+            var activeFeat = _features.FirstOrDefault(f => f.Id == _activeFeatureId);
+        int hitIdx = (activeFeat != null && !activeFeat.IsLocked) ? FindActiveFeaturePointAt(pos, 14.0) : -1;
             if (hitIdx >= 0)
             {
                 PointDragStarted?.Invoke();
@@ -270,7 +304,7 @@ public class SatelliteMapControl : FrameworkElement
             }
         }
 
-        if (e.ChangedButton == MouseButton.Left && EnableDwgSwipeOverlay && CadOverlayModel != null)
+        if (e.ChangedButton == MouseButton.Left && ((EnableDwgSwipeOverlay && CadOverlayModel != null) || EnableTemporalSwipe))
         {
             double dividerX = ActualWidth * SwipeSplitRatio;
             if (Math.Abs(pos.X - dividerX) <= 14.0)
@@ -412,6 +446,13 @@ public class SatelliteMapControl : FrameworkElement
         _currentMouseScreen = pos;
         _hasMousePosition = true;
 
+        if (_isDrawingPlotRect)
+        {
+            _plotRectCurrent = pos;
+            InvalidateVisual();
+            return;
+        }
+
         if (_isDraggingSwipeHandle)
         {
             if (ActualWidth > 20)
@@ -488,6 +529,26 @@ public class SatelliteMapControl : FrameworkElement
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         base.OnMouseUp(e);
+        if (_isDrawingPlotRect && e.ChangedButton == MouseButton.Left)
+        {
+            _isDrawingPlotRect = false;
+            IsPlotWindowMode = false;
+            ReleaseMouseCapture();
+            Cursor = Cursors.Arrow;
+            var g1 = ScreenToGeo(_plotRectStart);
+            var g2 = ScreenToGeo(_plotRectCurrent);
+            var u1 = CoordinateConverter.LatLonToUtm(g1.Latitude, g1.Longitude, ActiveUtmZone);
+            var u2 = CoordinateConverter.LatLonToUtm(g2.Latitude, g2.Longitude, ActiveUtmZone);
+            InvalidateVisual();
+            if (Math.Abs(_plotRectCurrent.X - _plotRectStart.X) > 12 && Math.Abs(_plotRectCurrent.Y - _plotRectStart.Y) > 12)
+            {
+                PlotWindowSelected?.Invoke(
+                    Math.Min(u1.Easting, u2.Easting), Math.Min(u1.Northing, u2.Northing),
+                    Math.Max(u1.Easting, u2.Easting), Math.Max(u1.Northing, u2.Northing));
+            }
+            e.Handled = true;
+            return;
+        }
         if (_isDraggingSwipeHandle || _draggingDimId != null || _draggingPinId != null)
         {
             _isDraggingSwipeHandle = false;
@@ -658,11 +719,32 @@ public class SatelliteMapControl : FrameworkElement
             }
         }
 
+        if (EnableTemporalSwipe)
+            RenderTemporalWaybackSwipe(dc, w, h, tileZ, zoomScale, tileScreenSize, cpx, cpy, minTx, maxTx, minTy, maxTy, maxIdx);
+
+        RenderGeoreferencedOverlays(dc);
+        RenderWmsOverlay(dc);
+
         if (EnableDwgSwipeOverlay && CadOverlayModel != null)
             RenderDwgSwipeOverlay(dc, w, h);
 
         RenderAllSurveyOverlays(dc, w, h);
         RenderDimensions(dc);
+        if (_liveGpsGeo.HasValue)
+        {
+            var gp = GeoToScreen(_liveGpsGeo.Value.Lat, _liveGpsGeo.Value.Lon);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(70, 56, 189, 248)), null, gp, 16, 16);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(14, 165, 233)), new Pen(Brushes.White, 2.2), gp, 6.5, 6.5);
+        }
+
+        if (_isDrawingPlotRect)
+        {
+            var r = new Rect(_plotRectStart, _plotRectCurrent);
+            var plotFill = new SolidColorBrush(Color.FromArgb(40, 56, 189, 248));
+            var plotPen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 2.0) { DashStyle = DashStyles.Dash };
+            dc.DrawRectangle(plotFill, plotPen, r);
+        }
+
         RenderPins(dc);
         RenderMeasureOverlay(dc);
 
@@ -1104,5 +1186,117 @@ public class SatelliteMapControl : FrameworkElement
         var typeface = new Typeface(App.PersianFontFamily, FontStyles.Normal, weight, FontStretches.Normal);
         return new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, fontSize,
             new SolidColorBrush(color), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+    }
+
+    private void RenderTemporalWaybackSwipe(
+        DrawingContext dc, double w, double h,
+        int tileZ, double zoomScale, double tileScreenSize,
+        double cpx, double cpy, int minTx, int maxTx, int minTy, int maxTy, int maxIdx)
+    {
+        double splitX = w * Math.Clamp(SwipeSplitRatio, 0.04, 0.96);
+        int wbZ = Math.Min(tileZ, 20);
+        double wbScale = Math.Pow(2.0, _zoom - wbZ);
+        double wbTileSize = 256.0 * wbScale;
+        var (wcpx, wcpy) = SatelliteTileService.LatLonToWorldPixels(_centerLat, _centerLon, wbZ);
+        int wMinTx = (int)Math.Floor((wcpx - (w * 0.5) / wbScale) / 256.0);
+        int wMaxTx = (int)Math.Floor((wcpx + (w * 0.5) / wbScale) / 256.0);
+        int wMinTy = (int)Math.Floor((wcpy - (h * 0.5) / wbScale) / 256.0);
+        int wMaxTy = (int)Math.Floor((wcpy + (h * 0.5) / wbScale) / 256.0);
+        int wMaxIdx = 1 << wbZ;
+
+        dc.PushClip(new RectangleGeometry(new Rect(splitX, 0, Math.Max(0, w - splitX), h)));
+        for (int tx = wMinTx; tx <= wMaxTx; tx++)
+        {
+            for (int ty = wMinTy; ty <= wMaxTy; ty++)
+            {
+                if (ty < 0 || ty >= wMaxIdx) continue;
+                int wrappedX = ((tx % wMaxIdx) + wMaxIdx) % wMaxIdx;
+                double sx = w * 0.5 + (tx * 256.0 - wcpx) * wbScale;
+                double sy = h * 0.5 + (ty * 256.0 - wcpy) * wbScale;
+                var rect = new Rect(Math.Floor(sx), Math.Floor(sy), Math.Ceiling(wbTileSize) + 0.8, Math.Ceiling(wbTileSize) + 0.8);
+                var bmp = SatelliteTileService.TryGetWaybackTile(TemporalWaybackReleaseId, wbZ, wrappedX, ty, RequestTileRepaint);
+                if (bmp != null) dc.DrawImage(bmp, rect);
+            }
+        }
+        dc.Pop();
+
+        // خط جداکننده و دستگیره مقایسه زمانی
+        var linePen = new Pen(new SolidColorBrush(Color.FromRgb(251, 191, 36)), 2.5);
+        dc.DrawLine(linePen, new Point(splitX, 0), new Point(splitX, h));
+        dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(15, 23, 42)), linePen, new Point(splitX, h * 0.5), 14, 14);
+        var arrows = CreateFormattedText("◀▶", 9.5, Color.FromRgb(251, 191, 36), FontWeights.Bold);
+        dc.DrawText(arrows, new Point(splitX - arrows.Width * 0.5, h * 0.5 - arrows.Height * 0.5));
+
+        var badgeOld = CreateFormattedText($"🕰️ {TemporalCompareLabel}", 10.5, Color.FromRgb(254, 240, 138), FontWeights.Bold);
+        var rOld = new Rect(Math.Min(w - badgeOld.Width - 20, splitX + 12), 42, badgeOld.Width + 14, badgeOld.Height + 6);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(215, 15, 23, 42)), new Pen(new SolidColorBrush(Color.FromRgb(251, 191, 36)), 1), rOld, 5, 5);
+        dc.DrawText(badgeOld, new Point(rOld.X + 7, rOld.Y + 3));
+    }
+
+    private void RenderWmsOverlay(DrawingContext dc)
+    {
+        if (WmsOverlayImage == null) return;
+        var b = WmsOverlayBounds;
+        if (b.maxLat <= b.minLat || b.maxLon <= b.minLon) return;
+        Point tl = GeoToScreen(b.maxLat, b.minLon);
+        Point br = GeoToScreen(b.minLat, b.maxLon);
+        var rect = new Rect(Math.Min(tl.X, br.X), Math.Min(tl.Y, br.Y), Math.Abs(br.X - tl.X), Math.Abs(br.Y - tl.Y));
+        if (rect.Width < 2 || rect.Height < 2) return;
+        dc.PushOpacity(Math.Clamp(WmsOverlayOpacity, 0.1, 1.0));
+        dc.DrawImage(WmsOverlayImage, rect);
+        dc.Pop();
+    }
+
+    private void RenderGeoreferencedOverlays(DrawingContext dc)
+    {
+        if (GeoreferencedOverlays == null || GeoreferencedOverlays.Count == 0) return;
+        foreach (var ov in GeoreferencedOverlays)
+        {
+            if (!ov.IsVisible || ov.ImagePixelWidth <= 0 || ov.ImagePixelHeight <= 0 || string.IsNullOrWhiteSpace(ov.ImagePath))
+                continue;
+            var bmp = GetCachedOverlayBitmap(ov.ImagePath);
+            if (bmp == null) continue;
+
+            var (e00, n00) = GeoreferenceService.PixelToUtm(ov, 0, 0);
+            var (e10, n10) = GeoreferenceService.PixelToUtm(ov, ov.ImagePixelWidth, 0);
+            var (e01, n01) = GeoreferenceService.PixelToUtm(ov, 0, ov.ImagePixelHeight);
+
+            var g00 = CoordinateConverter.UtmToLatLon(e00, n00, ActiveUtmZone, ActiveIsNorthern);
+            var g10 = CoordinateConverter.UtmToLatLon(e10, n10, ActiveUtmZone, ActiveIsNorthern);
+            var g01 = CoordinateConverter.UtmToLatLon(e01, n01, ActiveUtmZone, ActiveIsNorthern);
+
+            Point s00 = GeoToScreen(g00.Latitude, g00.Longitude);
+            Point s10 = GeoToScreen(g10.Latitude, g10.Longitude);
+            Point s01 = GeoToScreen(g01.Latitude, g01.Longitude);
+
+            double m11 = (s10.X - s00.X) / ov.ImagePixelWidth;
+            double m12 = (s10.Y - s00.Y) / ov.ImagePixelWidth;
+            double m21 = (s01.X - s00.X) / ov.ImagePixelHeight;
+            double m22 = (s01.Y - s00.Y) / ov.ImagePixelHeight;
+
+            dc.PushOpacity(Math.Clamp(ov.Opacity, 0.05, 1.0));
+            dc.PushTransform(new MatrixTransform(new Matrix(m11, m12, m21, m22, s00.X, s00.Y)));
+            dc.DrawImage(bmp, new Rect(0, 0, ov.ImagePixelWidth, ov.ImagePixelHeight));
+            dc.Pop();
+            dc.Pop();
+        }
+    }
+
+    private BitmapImage? GetCachedOverlayBitmap(string path)
+    {
+        if (_geoOverlayBitmapCache.TryGetValue(path, out var bmp)) return bmp;
+        if (!System.IO.File.Exists(path)) return null;
+        try
+        {
+            var bi = new BitmapImage();
+            bi.BeginInit();
+            bi.CacheOption = BitmapCacheOption.OnLoad;
+            bi.UriSource = new Uri(path, UriKind.Absolute);
+            bi.EndInit();
+            bi.Freeze();
+            _geoOverlayBitmapCache[path] = bi;
+            return bi;
+        }
+        catch { return null; }
     }
 }

@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
 using System.Windows;
+using System.IO;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using NegarestanCAD.Models;
 
 namespace NegarestanCAD.Services;
@@ -308,6 +310,26 @@ public static class QrCodeGeneratorService
         var img = new DrawingImage(group);
         img.Freeze();
         return img;
+    }
+
+    public static byte[]? RenderQrPngBytes(string text, int pixelSize = 220)
+    {
+        var drawingImg = CreateQrDrawingImage(text);
+        if (drawingImg == null) return null;
+
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.DrawImage(drawingImg, new Rect(0, 0, pixelSize, pixelSize));
+        }
+        var rtb = new RenderTargetBitmap(pixelSize, pixelSize, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(rtb));
+        using var ms = new MemoryStream();
+        encoder.Save(ms);
+        return ms.ToArray();
     }
 
     private static void WriteVersionBits(bool[,] m, bool[,] isFunc, int ver)

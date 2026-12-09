@@ -1,0 +1,36 @@
+<Window x:Class="NegarestanCAD.Views.CommandPaletteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="جستجوی سریع فرمان‌ها و پلاک‌ها (Ctrl+K)"
+        Width="540" Height="420"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="ToolWindow"
+        FlowDirection="RightToLeft"
+        Background="#0F172A"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBox x:Name="TxtSearch" Grid.Row="0" FontSize="13.5" Padding="10,8" Margin="0,0,0,8"
+                 TextChanged="TxtSearch_TextChanged" ToolTip="نام ابزار (مثلاً پخ، ماده ۱۰۰، چاپ کادر، هوش مصنوعی) یا نام مالک/پلاک را تایپ کنید..."/>
+
+        <ListBox x:Name="LstItems" Grid.Row="1" Background="#1E293B" BorderBrush="#334155"
+                 MouseDoubleClick="LstItems_MouseDoubleClick">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <DockPanel Margin="4,3">
+                        <TextBlock Text="{Binding Category}" DockPanel.Dock="Left" Foreground="#38BDF8" FontSize="10.5" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        <TextBlock Text="{Binding Title}" Foreground="#F8FAFC" FontSize="12.5" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <TextBlock Grid.Row="2" Text="Enter برای اجرا / انتخاب  |  Esc برای بستن" Foreground="#94A3B8" FontSize="10.5" Margin="0,8,0,0"/>
+    </Grid>
+</Window>

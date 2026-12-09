@@ -99,52 +99,141 @@ public static class OfficialPrintService
         mainLayout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         mainLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var headerBlock = BuildHeaderCartouche(settings, points, metrics, persianDigits, activeZone, activeNorthern, isMultiMode, activePrintFeatures.Count);
-        Grid.SetRow(headerBlock, 0);
-        mainLayout.Children.Add(headerBlock);
-
-        var bodyGrid = new Grid { Margin = new Thickness(0, 8, 0, 8) };
-        bool isLandscape = settings.Orientation == PaperOrientationOption.Landscape;
-
-        if (isLandscape)
+        if (settings.HasCustomPlotBounds)
         {
-            bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.65, GridUnitType.Star) });
-            bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-            bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+            // حالت چاپ کادر دلخواه (Plot Window): فقط نقشه تمام‌صفحه بدون جداول و اطلاعات محدوده‌ها
+            string shamsi = string.IsNullOrWhiteSpace(settings.CustomDateShamsi)
+                ? PersianTextHelper.GetTodayShamsi(persianDigits) : settings.CustomDateShamsi;
+            var plotHeader = new Border
+            {
+                BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Padding = new Thickness(4, 2, 4, 6),
+                Child = new DockPanel
+                {
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = string.IsNullOrWhiteSpace(settings.EngineerOrCompany) ? "شهرداری بریس" : settings.EngineerOrCompany,
+                            FontSize = 11.5, FontWeight = FontWeights.Bold,
+                            Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
+                            VerticalAlignment = VerticalAlignment.Center
+                        },
+                        new TextBlock
+                        {
+                            Text = $"چاپ کادر انتخابی نقشه  |  تاریخ: {shamsi}",
+                            FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
+                            HorizontalAlignment = HorizontalAlignment.Left,
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                    }
+                }
+            };
+            DockPanel.SetDock(plotHeader.Child is DockPanel dp && dp.Children.Count > 1 ? dp.Children[1] : new UIElement(), Dock.Left);
+            Grid.SetRow(plotHeader, 0);
+            mainLayout.Children.Add(plotHeader);
+
+            UIElement cleanMapArea = BuildMapsArea(
+                cadModel, Array.Empty<SurveyFeature>(), Array.Empty<FeatureOverlapInfo>(),
+                false, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, dimensions, pins);
+            var mapWrapper = new Border { Margin = new Thickness(0, 6, 0, 4), Child = cleanMapArea };
+            Grid.SetRow(mapWrapper, 1);
+            mainLayout.Children.Add(mapWrapper);
         }
         else
         {
-            bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.38, GridUnitType.Star) });
-            bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
-            bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
+            var headerBlock = BuildHeaderCartouche(settings, points, metrics, persianDigits, activeZone, activeNorthern, isMultiMode, activePrintFeatures.Count);
+            Grid.SetRow(headerBlock, 0);
+            mainLayout.Children.Add(headerBlock);
+
+            var bodyGrid = new Grid { Margin = new Thickness(0, 8, 0, 8) };
+            bool isLandscape = settings.Orientation == PaperOrientationOption.Landscape;
+
+            if (isLandscape)
+            {
+                bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.65, GridUnitType.Star) });
+                bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+                bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+            }
+            else
+            {
+                bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.38, GridUnitType.Star) });
+                bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
+                bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
+            }
+
+            UIElement mapArea = BuildMapsArea(cadModel, activePrintFeatures, printOverlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, dimensions, pins);
+            UIElement rawTablesPanel = isMultiMode
+                ? BuildMultiFeatureSummaryPanel(activePrintFeatures, printOverlaps, settings, persianDigits)
+                : BuildTablesPanel(points, metrics, settings, persianDigits, activePrintFeatures.FirstOrDefault());
+
+            UIElement tablesPanel = rawTablesPanel;
+            if (!isMultiMode && settings.ShowParcelAnalysisInPrint && activePrintFeatures.Count > 0)
+            {
+                var targetFeat = activePrintFeatures[0];
+                var ctx = GeometryAnalysisService.AnalyzeParcelContext(targetFeat, activePrintFeatures, cadModel);
+                string autoDesc = GeometryAnalysisService.BuildAutoParcelDescription(ctx, persianDigits);
+                string manualNotes = !string.IsNullOrWhiteSpace(targetFeat.Notes) ? targetFeat.Notes : settings.Notes;
+                string combined = string.Join(Environment.NewLine, new[] { autoDesc, manualNotes }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                if (!string.IsNullOrWhiteSpace(combined))
+                {
+                    var stack = new StackPanel();
+                    stack.Children.Add(rawTablesPanel);
+                    stack.Children.Add(new Border
+                    {
+                        Margin = new Thickness(0, 6, 0, 0),
+                        Padding = new Thickness(7, 5, 7, 5),
+                        Background = new SolidColorBrush(Color.FromRgb(248, 250, 252)),
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                        BorderThickness = new Thickness(0.8),
+                        CornerRadius = new CornerRadius(3),
+                        Child = new StackPanel
+                        {
+                            Children =
+                            {
+                                new TextBlock
+                                {
+                                    Text = "تحلیل فنی ملک، وضعیت معبر/اصلاحی و توضیحات:",
+                                    FontSize = 8.8, FontWeight = FontWeights.Bold,
+                                    Foreground = new SolidColorBrush(Color.FromRgb(30, 58, 95)),
+                                    Margin = new Thickness(0, 0, 0, 2)
+                                },
+                                new TextBlock
+                                {
+                                    Text = persianDigits ? PersianTextHelper.ToPersianDigits(combined) : combined,
+                                    FontSize = 8.2, TextWrapping = TextWrapping.Wrap,
+                                    Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59))
+                                }
+                            }
+                        }
+                    });
+                    tablesPanel = stack;
+                }
+            }
+
+            if (isLandscape)
+            {
+                Grid.SetColumn(mapArea, 0);
+                Grid.SetColumn(tablesPanel, 2);
+            }
+            else
+            {
+                Grid.SetRow(mapArea, 0);
+                Grid.SetRow(tablesPanel, 2);
+            }
+
+            bodyGrid.Children.Add(mapArea);
+            bodyGrid.Children.Add(tablesPanel);
+            Grid.SetRow(bodyGrid, 1);
+            mainLayout.Children.Add(bodyGrid);
+
+            var footer = isMultiMode
+                ? BuildMultiFooterBlock(settings, activePrintFeatures, printOverlaps, persianDigits)
+                : BuildFooterBlock(settings, metrics, persianDigits, activePrintFeatures.FirstOrDefault());
+            Grid.SetRow(footer, 2);
+            mainLayout.Children.Add(footer);
         }
-
-        UIElement mapArea = BuildMapsArea(cadModel, activePrintFeatures, printOverlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, dimensions, pins);
-        UIElement tablesPanel = isMultiMode
-            ? BuildMultiFeatureSummaryPanel(activePrintFeatures, printOverlaps, settings, persianDigits)
-            : BuildTablesPanel(points, metrics, settings, persianDigits, activePrintFeatures.FirstOrDefault());
-
-        if (isLandscape)
-        {
-            Grid.SetColumn(mapArea, 0);
-            Grid.SetColumn(tablesPanel, 2);
-        }
-        else
-        {
-            Grid.SetRow(mapArea, 0);
-            Grid.SetRow(tablesPanel, 2);
-        }
-
-        bodyGrid.Children.Add(mapArea);
-        bodyGrid.Children.Add(tablesPanel);
-        Grid.SetRow(bodyGrid, 1);
-        mainLayout.Children.Add(bodyGrid);
-
-        var footer = isMultiMode
-            ? BuildMultiFooterBlock(settings, activePrintFeatures, printOverlaps, persianDigits)
-            : BuildFooterBlock(settings, metrics, persianDigits, activePrintFeatures.FirstOrDefault());
-        Grid.SetRow(footer, 2);
-        mainLayout.Children.Add(footer);
 
         innerFrame.Child = mainLayout;
         outerFrame.Child = innerFrame;
@@ -852,13 +941,57 @@ public static class OfficialPrintService
         sigStack.Children.Add(new TextBlock { Text = engTitle, FontSize = 10, FontWeight = FontWeights.Bold });
         if (!string.IsNullOrWhiteSpace(settings.EngineerLicenseNumber))
             sigStack.Children.Add(new TextBlock { Text = $"شماره پروانه / نظام مهندسی: {settings.EngineerLicenseNumber}", FontSize = 8.5, Foreground = Brushes.DimGray });
-        sigStack.Children.Add(new TextBlock
+        if (settings.ShowSignatureBlock)
         {
-            Text = "محل مهر و امضا:",
-            FontSize = 9,
-            Margin = new Thickness(0, 14, 0, 0),
-            Foreground = Brushes.Gray
-        });
+            var roles = new[] { settings.SignatureTitle1, settings.SignatureTitle2, settings.SignatureTitle3 }
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .ToList();
+            if (roles.Count > 0)
+            {
+                var sigGrid = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+                for (int i = 0; i < roles.Count; i++)
+                {
+                    sigGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    var colBox = new Border
+                    {
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
+                        BorderThickness = new Thickness(i == 0 ? 0 : 0.7, 0.7, 0, 0),
+                        Padding = new Thickness(4, 3, 4, 2)
+                    };
+                    var sp = new StackPanel();
+                    sp.Children.Add(new TextBlock
+                    {
+                        Text = roles[i].Trim(),
+                        FontSize = 8.2,
+                        FontWeight = FontWeights.SemiBold,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59))
+                    });
+                    sp.Children.Add(new TextBlock
+                    {
+                        Text = "مهر و امضا",
+                        FontSize = 7.5,
+                        Margin = new Thickness(0, 14, 0, 0),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Foreground = Brushes.Gray
+                    });
+                    colBox.Child = sp;
+                    Grid.SetColumn(colBox, i);
+                    sigGrid.Children.Add(colBox);
+                }
+                sigStack.Children.Add(sigGrid);
+            }
+            else
+            {
+                sigStack.Children.Add(new TextBlock
+                {
+                    Text = "محل مهر و امضا:",
+                    FontSize = 9,
+                    Margin = new Thickness(0, 14, 0, 0),
+                    Foreground = Brushes.Gray
+                });
+            }
+        }
         sigBorder.Child = sigStack;
         return sigBorder;
     }
@@ -1070,7 +1203,14 @@ public static class OfficialPrintService
             double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
             double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
 
-            if (allPts.Count > 0)
+            if (_settings.HasCustomPlotBounds)
+            {
+                minX = _settings.PlotMinX;
+                minY = _settings.PlotMinY;
+                maxX = _settings.PlotMaxX;
+                maxY = _settings.PlotMaxY;
+            }
+            else if (allPts.Count > 0)
             {
                 minX = allPts.Min(p => p.Easting);
                 minY = allPts.Min(p => p.Northing);
@@ -1357,7 +1497,19 @@ public static class OfficialPrintService
 
             var allPts = _features.SelectMany(f => f.Points).ToList();
             double cLat = _fallbackLat, cLon = _fallbackLon, zoom = 16.5;
-            if (allPts.Count > 0)
+            if (_settings.HasCustomPlotBounds)
+            {
+                var (lat1, lon1) = CoordinateConverter.UtmToLatLon(_settings.PlotMinX, _settings.PlotMinY, _zone, _isNorthern);
+                var (lat2, lon2) = CoordinateConverter.UtmToLatLon(_settings.PlotMaxX, _settings.PlotMaxY, _zone, _isNorthern);
+                cLat = (lat1 + lat2) * 0.5;
+                cLon = (lon1 + lon2) * 0.5;
+                double latSpanM = Math.Max(20.0, Math.Abs(lat2 - lat1) * 111320.0);
+                double lonSpanM = Math.Max(20.0, Math.Abs(lon2 - lon1) * 111320.0 * Math.Cos(cLat * Math.PI / 180.0));
+                double zoomOut = Math.Clamp(_settings.PrintZoomOutFactor <= 0 ? 1.0 : _settings.PrintZoomOutFactor, 0.5, 6.0);
+                double mpp = Math.Max(lonSpanM / (w * 0.85), latSpanM / (h * 0.85)) * zoomOut;
+                zoom = SatelliteTileService.ZoomFromMetersPerPixel(cLat, mpp);
+            }
+            else if (allPts.Count > 0)
             {
                 double minLat = allPts.Min(p => p.Latitude);
                 double maxLat = allPts.Max(p => p.Latitude);
@@ -1767,7 +1919,12 @@ public static class OfficialPrintService
         ShowQrCode = b.ShowQrCode,
         ShowGeoJsonQrCode = b.ShowGeoJsonQrCode,
         ShowAttachmentsPage = b.ShowAttachmentsPage,
-        PrintZoomOutFactor = b.PrintZoomOutFactor
+        PrintZoomOutFactor = b.PrintZoomOutFactor,
+        ShowSignatureBlock = b.ShowSignatureBlock,
+        ShowParcelAnalysisInPrint = b.ShowParcelAnalysisInPrint,
+        SignatureTitle1 = b.SignatureTitle1,
+        SignatureTitle2 = b.SignatureTitle2,
+        SignatureTitle3 = b.SignatureTitle3
     };
 
 }

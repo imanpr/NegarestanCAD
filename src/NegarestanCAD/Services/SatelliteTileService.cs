@@ -68,7 +68,7 @@ public static class SatelliteTileService
     private static HttpClient CreateHttpClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("NegarestanCAD/1.6 (Windows WPF Municipal GIS App)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("NegarestanCAD/1.7 (Windows WPF Municipal GIS App)");
         return client;
     }
 
@@ -575,5 +575,68 @@ public static class SatelliteTileService
             File.WriteAllBytes(path, bytes);
         }
         catch { }
+    }
+
+    /// <summary>دریافت مستقیم تایل یک سال مشخص از آرشیو تاریخی Esri Wayback برای اسلایدر مقایسه زمانی (نسخه 1.7.0)</summary>
+    public static BitmapImage? TryGetWaybackTile(string releaseId, int z, int x, int y, Action? onDownloaded = null)
+    {
+        if (string.IsNullOrWhiteSpace(releaseId)) releaseId = "13161";
+        int maxTile = 1 << z;
+        if (z < 0 || y < 0 || y >= maxTile) return null;
+        x = ((x % maxTile) + maxTile) % maxTile;
+
+        string key = $"TemporalWB_{releaseId}_{z}_{x}_{y}";
+        if (MissingTiles.ContainsKey(key)) return null;
+        if (MemoryCache.TryGetValue(key, out var cached)) return cached;
+
+        string diskPath = Path.Combine(TileCacheRoot, $"EsriWayback_{releaseId}", z.ToString(), $"{x}_{y}.tile");
+        if (File.Exists(diskPath))
+        {
+            var diskBytes = SafeReadAllBytes(diskPath);
+            var fromDisk = LoadBitmapFromBytes(diskBytes);
+            if (fromDisk != null && diskBytes != null)
+            {
+                if (IsEsriNoDataTile(SatelliteMapProvider.EsriWayback, z, diskBytes, fromDisk))
+                {
+                    MissingTiles[key] = 1;
+                    try { File.Delete(diskPath); } catch { }
+                    return null;
+                }
+                AddToMemoryCache(key, fromDisk);
+                return fromDisk;
+            }
+        }
+
+        string url = $"https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/{releaseId}/{z}/{y}/{x}";
+        if (InFlight.TryAdd(key, 1))
+        {
+            _ = Task.Run(async () =>
+            {
+                await DownloadGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    byte[] bytes = await Http.GetByteArrayAsync(url).ConfigureAwait(false);
+                    var bmp = LoadBitmapFromBytes(bytes);
+                    if (bmp != null && !IsEsriNoDataTile(SatelliteMapProvider.EsriWayback, z, bytes, bmp))
+                    {
+                        AddToMemoryCache(key, bmp);
+                        SaveToDiskQuietly(diskPath, bytes);
+                        onDownloaded?.Invoke();
+                    }
+                    else
+                    {
+                        MissingTiles[key] = 1;
+                        onDownloaded?.Invoke();
+                    }
+                }
+                catch { MissingTiles[key] = 1; }
+                finally
+                {
+                    DownloadGate.Release();
+                    InFlight.TryRemove(key, out _);
+                }
+            });
+        }
+        return null;
     }
 }

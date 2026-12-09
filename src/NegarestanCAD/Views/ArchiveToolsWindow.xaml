@@ -1,0 +1,143 @@
+<Window x:Class="NegarestanCAD.Views.ArchiveToolsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="بایگانی، مقایسه پروژه، خروجی‌های مدیریتی و پیاده‌سازی نقشه"
+        Width="820" Height="590"
+        MinWidth="700" MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        FlowDirection="RightToLeft"
+        Background="#0F172A">
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TabControl Grid.Row="0">
+            <!-- تب ۱: جستجوی سراسری در بایگانی پروژه‌ها -->
+            <TabItem Header="🔍 جستجوی بایگانی (.cadproj)">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="پوشه بایگانی:" VerticalAlignment="Center" Foreground="#94A3B8" Margin="0,0,8,0"/>
+                        <TextBox x:Name="TxtArchiveDir" Grid.Column="1" FlowDirection="LeftToRight"/>
+                        <Button Grid.Column="3" Content="انتخاب پوشه..." Click="BtnPickArchiveDir_Click" Padding="10,5"/>
+                    </Grid>
+                    <Grid Grid.Row="1" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="TxtArchiveQuery" Grid.Column="0" ToolTip="نام مالک، پلاک ثبتی، تاریخ، شماره تماس یا محله"/>
+                        <Button Grid.Column="2" Content="جستجو در همه فایل‌ها" Style="{StaticResource PrimaryButtonStyle}" Click="BtnRunArchiveSearch_Click" Padding="14,5"/>
+                    </Grid>
+                    <ListBox x:Name="LstArchiveResults" Grid.Row="2" Background="#0F172A" BorderBrush="#334155" MouseDoubleClick="LstArchiveResults_MouseDoubleClick">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisplayLine}" Foreground="#E2E8F0" FontSize="11.5" Margin="2"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <DockPanel Grid.Row="3" Margin="0,8,0,0">
+                        <TextBlock x:Name="TxtArchiveStatus" Text="برای باز کردن پروژه یافت‌شده، روی ردیف دبل‌کلیک کنید." Foreground="#94A3B8" VerticalAlignment="Center"/>
+                        <Button DockPanel.Dock="Left" Content="📂 باز کردن پروژه انتخاب‌شده" Style="{StaticResource SuccessButtonStyle}" Click="BtnOpenSelectedArchive_Click" Padding="12,5"/>
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- تب ۲: مقایسه دو نسخه پروژه (Project Diff) -->
+            <TabItem Header="⚖️ مقایسه دو نسخه پروژه">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button Content="📂 انتخاب فایل پروژه مبنا (قدیمی‌تر) برای مقایسه..." Style="{StaticResource PrimaryButtonStyle}" Click="BtnCompareProject_Click" Padding="14,6"/>
+                        <TextBlock x:Name="TxtDiffSummary" Text="" Foreground="#34D399" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    </StackPanel>
+                    <ListBox x:Name="LstDiffResults" Grid.Row="1" Background="#0F172A" BorderBrush="#334155">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="3">
+                                    <TextBlock Foreground="#38BDF8" FontWeight="SemiBold">
+                                        <Run Text="{Binding ChangeType}"/> <Run Text=" — "/> <Run Text="{Binding FeatureTitle}"/>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Details}" Foreground="#CBD5E1" FontSize="11"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </TabItem>
+
+            <!-- تب ۳: خروجی‌های ویژه و بسته‌بندی -->
+            <TabItem Header="📦 خروجی وب، اکسل مدیریتی، بسته قابل انتقال و Stakeout">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12">
+                        <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Left" Content="🌐 خروجی نقشه HTML موبایل" Style="{StaticResource PrimaryButtonStyle}" Click="BtnExportHtmlMap_Click" Padding="12,7"/>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="نقشه تعاملی تک‌فایلی HTML (مناسب ارسال در واتساپ و ایتا)" FontWeight="Bold" Foreground="#38BDF8"/>
+                                    <TextBlock Text="بدون نیاز به نصب برنامه روی موبایل باز می‌شود و شامل لیست پلاک‌ها، مساحت و لینک گوگل‌مپ است." Foreground="#94A3B8" FontSize="11"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Left" Content="📊 خروجی اکسل مدیریتی (.xlsx)" Style="{StaticResource SuccessButtonStyle}" Click="BtnExportExecExcel_Click" Padding="12,7"/>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="گزارش اکسل مدیریتی ۳ شیتی (داشبورد آماری + لیست املاک با لینک نقشه + UTM)" FontWeight="Bold" Foreground="#34D399"/>
+                                    <TextBlock Text="مناسب گزارش‌دهی به شهردار و شورای شهر با جمع‌بندی خودکار به تفکیک محله و وضعیت." Foreground="#94A3B8" FontSize="11"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Background="#1E293B" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                    <Button Content="📦 ساخت بسته .ngpack" Style="{StaticResource PrimaryButtonStyle}" Click="BtnCreatePack_Click" Padding="10,7" Margin="0,0,6,0"/>
+                                    <Button Content="📂 بازکردن .ngpack" Click="BtnExtractPack_Click" Padding="10,7"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="بسته‌بندی قابل انتقال پروژه (Portable Pack)" FontWeight="Bold" Foreground="#FBBF24"/>
+                                    <TextBlock Text="جمع‌آوری کل پروژه، عکس‌های بازدید، نقشه‌های ژئورفرنس‌شده و لوگو در یک فایل مستقل." Foreground="#94A3B8" FontSize="11"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Background="#1E293B" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                    <Button Content="📡 Stakeout CSV" Click="BtnExportStakeoutCsv_Click" Padding="10,7" Margin="0,0,6,0"/>
+                                    <Button Content="📡 Leica GSI" Click="BtnExportStakeoutGsi_Click" Padding="10,7"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="خروجی پیاده‌سازی نقشه روی زمین (توتال‌استیشن و RTK)" FontWeight="Bold" Foreground="#A78BFA"/>
+                                    <TextBlock Text="تولید فایل استاندارد P,E,N,Z,Code یا فرمت Leica GSI برای گوشه‌های محدوده فعال." Foreground="#94A3B8" FontSize="11"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <Button Grid.Row="1" Content="بستن" IsCancel="True" HorizontalAlignment="Left" Padding="16,6" Margin="0,10,0,0"/>
+    </Grid>
+</Window>

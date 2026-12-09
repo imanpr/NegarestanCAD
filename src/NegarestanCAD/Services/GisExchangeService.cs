@@ -92,8 +92,13 @@ public static class GisExchangeService
 
     public static List<SurveyFeature> ImportGeoJson(string filePath, int utmZone, bool isNorthern)
     {
-        var result = new List<SurveyFeature>();
         string json = File.ReadAllText(filePath, Encoding.UTF8);
+        return ImportGeoJsonFromString(json, utmZone, isNorthern);
+    }
+
+    public static List<SurveyFeature> ImportGeoJsonFromString(string json, int utmZone, bool isNorthern)
+    {
+        var result = new List<SurveyFeature>();
         var root = JsonNode.Parse(json)?.AsObject();
         if (root == null) return result;
 
@@ -300,8 +305,12 @@ public static class GisExchangeService
         byte[] bytes = File.ReadAllBytes(shpPath);
         if (bytes.Length < 100) return result;
 
+        // خواندن جدول صفات (.dbf) و کدگذاری (.cpg) در صورت وجود کنار فایل .shp
+        var dbfRows = ReadDbfAttributes(Path.ChangeExtension(shpPath, ".dbf"), Path.ChangeExtension(shpPath, ".cpg"));
+
         int pos = 100;
         int idx = 0;
+        int recIdx = 0;
         while (pos + 8 <= bytes.Length)
         {
             int recLenWords = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(pos + 4, 4));
@@ -341,10 +350,19 @@ public static class GisExchangeService
                     if (rawPts.Count == 0) continue;
                     bool looksGeo = Math.Abs(rawPts[0].x) <= 180.0 && Math.Abs(rawPts[0].y) <= 90.0;
 
+                    var attrs = recIdx < dbfRows.Count ? dbfRows[recIdx] : null;
                     var feat = new SurveyFeature
                     {
-                        Name = $"قطعه SHP {++idx}",
-                        ColorHex = SurveyFeature.PickPaletteColor(idx),
+                        Name = ReadDbfAttr(attrs, "NAME", "TITLE", "LABEL", "NAM") ?? $"قطعه SHP {++idx}",
+                        OwnerName = ReadDbfAttr(attrs, "OWNER", "MALEK", "OWNERNAME") ?? string.Empty,
+                        PhoneNumber = ReadDbfAttr(attrs, "PHONE", "TEL", "MOBILE") ?? string.Empty,
+                        ParcelNumber = ReadDbfAttr(attrs, "PARCEL", "PARCEL_NO", "PLAK", "NOSAZI", "CODE") ?? string.Empty,
+                        LandUse = ReadDbfAttr(attrs, "LANDUSE", "LAND_USE", "KARBARI", "USAGE") ?? string.Empty,
+                        GroupName = ReadDbfAttr(attrs, "GROUP", "MAHALLE", "BLOCK", "ZONE_NAME") ?? string.Empty,
+                        CaseStatus = ReadDbfAttr(attrs, "STATUS", "STATE") ?? "نامشخص",
+                        Address = ReadDbfAttr(attrs, "ADDRESS", "ADDR", "LOCATION") ?? string.Empty,
+                        Notes = ReadDbfAttr(attrs, "NOTES", "DESC", "REMARK") ?? string.Empty,
+                        ColorHex = SurveyFeature.PickPaletteColor(idx + recIdx),
                         IsClosedPolygon = isClosed
                     };
 
@@ -375,8 +393,86 @@ public static class GisExchangeService
                 }
             }
             pos += byteLen;
+            recIdx++;
+        }
+        foreach (var f in result)
+        {
+            GeometryCalculator.ReindexAndRelabel(f.Points);
+            f.Metrics = GeometryCalculator.CalculateMetrics(f.Points, f.IsClosedPolygon);
+            f.UpdateBounds();
         }
         return result;
+    }
+
+    private static string? ReadDbfAttr(Dictionary<string, string>? attrs, params string[] keys)
+    {
+        if (attrs == null) return null;
+        foreach (var k in keys)
+        {
+            if (attrs.TryGetValue(k, out var val) && !string.IsNullOrWhiteSpace(val))
+                return val.Trim();
+        }
+        return null;
+    }
+
+    /// <summary>خواندن کامل جدول صفات فایل .dbf همراه با پشتیبانی فارسی (UTF-8 و Windows-1256)</summary>
+    private static List<Dictionary<string, string>> ReadDbfAttributes(string dbfPath, string cpgPath)
+    {
+        var rows = new List<Dictionary<string, string>>();
+        if (!File.Exists(dbfPath)) return rows;
+        try
+        {
+            Encoding enc = Encoding.UTF8;
+            if (File.Exists(cpgPath))
+            {
+                string cpg = File.ReadAllText(cpgPath).Trim().ToUpperInvariant();
+                if (cpg.Contains("1256") || cpg.Contains("ARABIC") || cpg.Contains("FARSI"))
+                    enc = Encoding.GetEncoding(1256);
+            }
+
+            byte[] data = File.ReadAllBytes(dbfPath);
+            if (data.Length < 32) return rows;
+
+            int numRecords = BitConverter.ToInt32(data, 4);
+            short headerLen = BitConverter.ToInt16(data, 8);
+            short recordLen = BitConverter.ToInt16(data, 10);
+            if (numRecords <= 0 || headerLen < 33 || recordLen <= 1) return rows;
+
+            var fields = new List<(string Name, int Length)>();
+            int fPos = 32;
+            while (fPos + 32 <= headerLen && data[fPos] != 0x0D)
+            {
+                string fName = Encoding.ASCII.GetString(data, fPos, 11).TrimEnd(' ', ' ');
+                int fLen = data[fPos + 16];
+                fields.Add((fName, fLen));
+                fPos += 32;
+            }
+
+            int rPos = headerLen;
+            for (int r = 0; r < numRecords && rPos + recordLen <= data.Length; r++)
+            {
+                byte flag = data[rPos];
+                int cur = rPos + 1;
+                var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (fName, fLen) in fields)
+                {
+                    if (cur + fLen <= data.Length)
+                    {
+                        string raw = enc.GetString(data, cur, fLen).Trim(' ', ' ');
+                        if (raw.Contains('�') && enc == Encoding.UTF8)
+                        {
+                            try { raw = Encoding.GetEncoding(1256).GetString(data, cur, fLen).Trim(' ', ' '); } catch { }
+                        }
+                        dict[fName] = raw;
+                    }
+                    cur += fLen;
+                }
+                if (flag != 0x2A) rows.Add(dict); // نادیده گرفتن رکوردهای حذف‌شده
+                rPos += recordLen;
+            }
+        }
+        catch { }
+        return rows;
     }
 
     private static void WriteShpHeader(Stream s, int fileLengthWords, int shapeType, double minX, double minY, double maxX, double maxY)

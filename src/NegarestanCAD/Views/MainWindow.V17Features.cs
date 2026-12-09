@@ -1,0 +1,966 @@
+using NegarestanCAD.Controls;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Microsoft.Win32;
+using NegarestanCAD.Models;
+using NegarestanCAD.Plugins;
+using NegarestanCAD.Services;
+
+namespace NegarestanCAD.Views;
+
+public partial class MainWindow
+{
+    private bool _isLeftPanelCollapsed;
+    private LiveGpsService? _liveGps;
+    private GridLength _savedLeftPanelWidth = new(255);
+
+    private void InitV17StartupFeatures()
+    {
+        // 1. پر کردن کمبوباکس سال‌های مقایسه زمانی Esri Wayback
+        CmbTemporalYear.Items.Clear();
+        int selIdx = 0;
+        for (int i = 0; i < SatelliteTileService.WaybackPresets.Length; i++)
+        {
+            var preset = SatelliteTileService.WaybackPresets[i];
+            CmbTemporalYear.Items.Add(new ComboBoxItem { Content = preset.Label, Tag = preset.ReleaseId });
+            if (preset.ReleaseId == _appSettings.TemporalCompareWaybackId)
+                selIdx = i;
+        }
+        if (CmbTemporalYear.Items.Count > 0)
+            CmbTemporalYear.SelectedIndex = selIdx;
+
+        // 2. بارگذاری افزونه‌های جانبی از پوشه Plugins
+        _loadedPlugins = PluginManagerService.LoadPlugins();
+        if (_loadedPlugins.Count > 0)
+            BtnMenuSystem.ToolTip = $"تنظیمات، افزونه‌ها ({_loadedPlugins.Count})، بررسی آپدیت و درباره ما";
+
+        // 3. بررسی بازیابی خودکار پس از کرش یا قطع برق
+        if (ProjectIoService.HasUnrecoveredCrashBackup())
+        {
+            var res = MessageBox.Show(
+                "به نظر می‌رسد نشست قبلی برنامه به‌طور ناگهانی بسته شده است.\nآیا مایل به بازیابی آخرین نسخه پشتیبان خودکار هستید؟",
+                "بازیابی خودکار پروژه — نگارستان کَد",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.Yes,
+                MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+
+            if (res == MessageBoxResult.Yes && File.Exists(ProjectIoService.AutoBackupFilePath))
+                _ = LoadProjectFromPathAsync(ProjectIoService.AutoBackupFilePath);
+        }
+        ProjectIoService.MarkSessionActive();
+        CadCanvas.PlotWindowSelected += OnPlotWindowSelected;
+        SatelliteMap.PlotWindowSelected += OnPlotWindowSelected;
+
+        // 4. بررسی غیرمسدودکننده انتشار نسخه جدید
+        if (_appSettings.CheckUpdatesOnStartup)
+            _ = CheckUpdatesSilentlyAsync();
+    }
+
+    private void SyncGeoreferencedOverlaysToCanvases()
+    {
+        SatelliteMap.GeoreferencedOverlays = _georeferencedOverlays;
+        CadCanvas.GeoreferencedOverlays = _georeferencedOverlays;
+        SatelliteMap.InvalidateVisual();
+        CadCanvas.InvalidateVisual();
+    }
+
+    #region پنل جمع‌شونده مدیریت لایه‌ها و تنظیمات نمایش (Collapsible Left Panel)
+
+    private void BtnCollapseLeftPanel_Click(object sender, RoutedEventArgs e) => SetLeftPanelCollapsed(true);
+    private void BtnExpandLeftPanel_Click(object sender, RoutedEventArgs e) => SetLeftPanelCollapsed(false);
+    private void ToggleLeftPanelCollapsed() => SetLeftPanelCollapsed(!_isLeftPanelCollapsed);
+
+    private void SetLeftPanelCollapsed(bool collapsed)
+    {
+        if (_isLeftPanelCollapsed == collapsed) return;
+        _isLeftPanelCollapsed = collapsed;
+
+        if (collapsed)
+        {
+            if (ColLeftPanel.Width.Value > 60)
+                _savedLeftPanelWidth = ColLeftPanel.Width;
+            ColLeftPanel.MinWidth = 0;
+            ColLeftPanel.Width = new GridLength(0);
+            ColLeftSplitter.Width = new GridLength(0);
+            LeftLayersPanel.Visibility = Visibility.Collapsed;
+            LeftPanelSplitter.Visibility = Visibility.Collapsed;
+            BtnExpandLeftPanel.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ColLeftPanel.MinWidth = 205;
+            ColLeftPanel.Width = _savedLeftPanelWidth.Value >= 205 ? _savedLeftPanelWidth : new GridLength(255);
+            ColLeftSplitter.Width = new GridLength(4);
+            LeftLayersPanel.Visibility = Visibility.Visible;
+            LeftPanelSplitter.Visibility = Visibility.Visible;
+            BtnExpandLeftPanel.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    #endregion
+
+    #region اسلایدر مقایسه زمانی تصاویر ماهواره‌ای (پایش ساخت‌وساز غیرمجاز)
+
+    private void BtnToggleTemporalSwipe_Click(object sender, RoutedEventArgs e)
+    {
+        bool enable = !SatelliteMap.EnableTemporalSwipe;
+        SatelliteMap.EnableTemporalSwipe = enable;
+
+        if (enable)
+        {
+            // اگر حالت فقط CAD است به نمایش دوگانه برو تا نقشه ماهواره‌ای دیده شود
+            if (_currentViewMode == WorkspaceViewMode.CadOnly)
+                SetViewMode(WorkspaceViewMode.SplitBoth);
+
+            ApplySelectedTemporalYear();
+            TemporalCompareBar.Visibility = Visibility.Visible;
+            UpdateLayersMenuHighlight(CadCanvas.ToolMode == CanvasToolMode.LandUseInspector);
+        }
+        else
+        {
+            TemporalCompareBar.Visibility = Visibility.Collapsed;
+            UpdateLayersMenuHighlight(CadCanvas.ToolMode == CanvasToolMode.LandUseInspector);
+        }
+
+        SatelliteMap.InvalidateVisual();
+    }
+
+    private void CmbTemporalYear_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializingUi) return;
+        ApplySelectedTemporalYear();
+        SatelliteMap.InvalidateVisual();
+    }
+
+    private void ApplySelectedTemporalYear()
+    {
+        if (CmbTemporalYear.SelectedItem is ComboBoxItem cbi && cbi.Tag is string relId)
+        {
+            SatelliteMap.TemporalWaybackReleaseId = relId;
+            SatelliteMap.TemporalCompareLabel = cbi.Content?.ToString() ?? relId;
+            _appSettings.TemporalCompareWaybackId = relId;
+        }
+    }
+
+    #endregion
+
+    #region درگاه سرورهای GIS (WMS / WFS / ArcGIS REST / دیتابیس تیمی / PostGIS)
+
+    private void BtnGisServer_Click(object sender, RoutedEventArgs e)
+    {
+        var bounds = SatelliteMap.GetVisibleGeoBounds();
+        var win = new GisServerWindow(_appSettings, _features, ActiveUtmZone, ActiveIsNorthern, bounds) { Owner = this };
+        if (win.ShowDialog() != true) return;
+
+        if (win.ClearWmsRequested)
+        {
+            SatelliteMap.WmsOverlayImage = null;
+            SatelliteMap.InvalidateVisual();
+        }
+        if (win.LoadedWmsOverlay != null)
+        {
+            SatelliteMap.WmsOverlayImage = win.LoadedWmsOverlay;
+            SatelliteMap.WmsOverlayBounds = win.LoadedWmsBounds;
+            SatelliteMap.WmsOverlayOpacity = win.LoadedWmsOpacity;
+            SatelliteMap.InvalidateVisual();
+        }
+        if (win.FetchedVectorFeatures != null && win.FetchedVectorFeatures.Count > 0)
+        {
+            RecordUndoSnapshot();
+            foreach (var f in win.FetchedVectorFeatures)
+                _features.Add(f);
+            _activeFeature = win.FetchedVectorFeatures[0];
+            RefreshFeatureFilter();
+            LstFeatures.SelectedItem = _activeFeature;
+            SyncActiveFeatureEditors();
+            RecalculateAndRefresh(recalculateAllFeatures: true);
+            ZoomBothToAllVisible();
+        }
+        if (win.SyncedTeamFeatures != null)
+        {
+            RecordUndoSnapshot();
+            _features.Clear();
+            foreach (var f in win.SyncedTeamFeatures)
+                _features.Add(f);
+            if (_features.Count == 0)
+                _features.Add(new SurveyFeature { Name = "محدوده 1", ColorHex = SurveyFeature.PickPaletteColor(0) });
+            _activeFeature = _features[0];
+            RefreshFeatureFilter();
+            LstFeatures.SelectedItem = _activeFeature;
+            SyncActiveFeatureEditors();
+            RecalculateAndRefresh(recalculateAllFeatures: true);
+        }
+    }
+
+    #endregion
+
+    #region ابزارهای پیشرفته شهرسازی، ارتفاع و ژئورفرنس
+
+    private void BtnUrbanTools_Click(object sender, RoutedEventArgs e)
+    {
+        double startX = _activeFeature.Points.FirstOrDefault()?.Easting
+            ?? CoordinateConverter.LatLonToUtm(SatelliteMap.CenterLat, SatelliteMap.CenterLon, ActiveUtmZone).Easting;
+        double startY = _activeFeature.Points.FirstOrDefault()?.Northing
+            ?? CoordinateConverter.LatLonToUtm(SatelliteMap.CenterLat, SatelliteMap.CenterLon, ActiveUtmZone).Northing;
+
+        var win = new UrbanToolsWindow(_features, _activeFeature, _appSettings, ActiveUtmZone, ActiveIsNorthern, startX, startY) { Owner = this };
+        if (win.ShowDialog() != true) return;
+
+        bool changed = false;
+        if (win.ReplaceActiveFeaturePoints != null && win.ReplaceActiveFeaturePoints.Count >= 3)
+        {
+            RecordUndoSnapshot();
+            _activeFeature.Points.Clear();
+            foreach (var wp in win.ReplaceActiveFeaturePoints)
+            {
+                var g = CoordinateConverter.UtmToLatLon(wp.X, wp.Y, ActiveUtmZone, ActiveIsNorthern);
+                _activeFeature.Points.Add(new SurveyPoint
+                {
+                    Easting = Math.Round(wp.X, 3),
+                    Northing = Math.Round(wp.Y, 3),
+                    Latitude = g.Latitude,
+                    Longitude = g.Longitude,
+                    UtmZone = ActiveUtmZone,
+                    IsNorthernHemisphere = ActiveIsNorthern
+                });
+            }
+            GeometryCalculator.ReindexAndRelabel(_activeFeature.Points);
+            changed = true;
+        }
+
+        if (win.NewFeaturesToAdd.Count > 0)
+        {
+            if (!changed) RecordUndoSnapshot();
+            foreach (var nf in win.NewFeaturesToAdd)
+                _features.Add(nf);
+            _activeFeature = win.NewFeaturesToAdd[^1];
+            changed = true;
+        }
+
+        if (changed)
+        {
+            RefreshFeatureFilter();
+            LstFeatures.SelectedItem = _activeFeature;
+            SyncActiveFeatureEditors();
+            RecalculateAndRefresh(recalculateAllFeatures: true);
+            ZoomBothToAllVisible();
+        }
+    }
+
+    private void BtnElevationProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeFeature.Points.Count < 2)
+        {
+            MessageBox.Show("برای تحلیل ارتفاع و پروفیل طولی، محدوده فعال باید حداقل ۲ نقطه داشته باشد.",
+                "توجه", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var win = new ElevationProfileWindow(_activeFeature) { Owner = this };
+        win.ShowDialog();
+    }
+
+    private void BtnGeoreference_Click(object sender, RoutedEventArgs e)
+    {
+        var win = new GeoreferenceWindow(_activeFeature, _georeferencedOverlays) { Owner = this };
+        if (win.ShowDialog() == true)
+        {
+            _georeferencedOverlays.Clear();
+            _georeferencedOverlays.AddRange(win.UpdatedOverlays);
+            SyncGeoreferencedOverlaysToCanvases();
+            MarkDirty();
+        }
+    }
+
+    #endregion
+
+    #region ورود خودکار عکس‌های میدانی با مختصات EXIF GPS
+
+    private void BtnImportGeoPhotos_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "انتخاب عکس‌های میدانی دارای GPS (EXIF)",
+            Filter = "تصاویر JPEG/PNG (*.jpg;*.jpeg;*.png)|*.jpg;*.jpeg;*.png",
+            Multiselect = true
+        };
+        if (dlg.ShowDialog() != true || dlg.FileNames.Length == 0) return;
+
+        int pinned = 0;
+        int skipped = 0;
+        RecordUndoSnapshot();
+
+        foreach (string path in dlg.FileNames)
+        {
+            var info = ExifGeoPhotoService.TryReadGpsFromImage(path);
+            if (info == null)
+            {
+                skipped++;
+                continue;
+            }
+            var utm = CoordinateConverter.LatLonToUtm(info.Latitude, info.Longitude, ActiveUtmZone);
+            _pins.Add(new MapAnnotationPin
+            {
+                Title = $"📷 {Path.GetFileNameWithoutExtension(info.FileName)}",
+                Note = $"عکس میدانی: {info.FilePath}" + (string.IsNullOrWhiteSpace(info.DateTaken) ? "" : $"\nتاریخ ثبت: {info.DateTaken}"),
+                ColorHex = "#38BDF8",
+                Easting = Math.Round(utm.Easting, 3),
+                Northing = Math.Round(utm.Northing, 3),
+                Latitude = info.Latitude,
+                Longitude = info.Longitude,
+                UtmZone = ActiveUtmZone,
+                IsNorthernHemisphere = ActiveIsNorthern
+            });
+
+            _activeFeature.Attachments.Add(new ParcelAttachment
+            {
+                FilePath = info.FilePath,
+                Caption = $"📷 {Path.GetFileNameWithoutExtension(info.FileName)} (GPS)"
+            });
+            pinned++;
+        }
+
+        RecalculateAndRefresh(recalculateAllFeatures: false);
+        MessageBox.Show(
+            $"تعداد {pinned} عکس میدانی با مختصات دقیق GPS روی نقشه جانمایی و به پیوست‌ها اضافه شد." +
+            (skipped > 0 ? $"\n({skipped} تصویر فاقد اطلاعات GPS در EXIF بود.)" : string.Empty),
+            "جانمایی عکس‌های میدانی",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+    }
+
+    #endregion
+
+    #region معماری پلاگین (Plugins) و بررسی خودکار آپدیت (Auto-Updater)
+
+    private sealed class MainWindowPluginHost : IPluginHostContext
+    {
+        private readonly MainWindow _win;
+        public MainWindowPluginHost(MainWindow win) => _win = win;
+        public IReadOnlyList<SurveyFeature> Features => _win._features;
+        public SurveyFeature? ActiveFeature => _win._activeFeature;
+        public int ActiveUtmZone => _win.ActiveUtmZone;
+        public bool ActiveIsNorthern => _win.ActiveIsNorthern;
+
+        public void AddFeature(SurveyFeature feature)
+        {
+            _win.RecordUndoSnapshot();
+            _win._features.Add(feature);
+            _win._activeFeature = feature;
+            _win.RefreshFeatureFilter();
+            _win.LstFeatures.SelectedItem = feature;
+            _win.SyncActiveFeatureEditors();
+            _win.RecalculateAndRefresh(recalculateAllFeatures: true);
+        }
+
+        public void RefreshWorkspace() => _win.RecalculateAndRefresh(recalculateAllFeatures: true);
+        public void ShowInfoMessage(string title, string message) =>
+            MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void BtnPluginsMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        if (_loadedPlugins.Count == 0)
+        {
+            menu.Items.Add(new MenuItem
+            {
+                Header = "هیچ افزونه‌ای در پوشه Plugins یافت نشد (فایل DLL افزونه را در پوشه Plugins قرار دهید)",
+                IsEnabled = false
+            });
+            var openDirItem = new MenuItem { Header = "📂 باز کردن پوشه Plugins" };
+            openDirItem.Click += (_, _) =>
+            {
+                Directory.CreateDirectory(PluginManagerService.PluginsDirectory);
+                Process.Start(new ProcessStartInfo { FileName = PluginManagerService.PluginsDirectory, UseShellExecute = true });
+            };
+            menu.Items.Add(openDirItem);
+        }
+        else
+        {
+            var host = new MainWindowPluginHost(this);
+            foreach (var plugin in _loadedPlugins)
+            {
+                var captured = plugin;
+                var mi = new MenuItem { Header = $"🧩 {captured.Name} (v{captured.Version}) — {captured.Author}" };
+                mi.ToolTip = captured.Description;
+                mi.Click += (_, _) =>
+                {
+                    try { captured.Execute(host); }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show($"خطا در اجرای افزونه {captured.Name}:\n{ex.Message}", "خطای افزونه", MessageBoxButton.OK, MessageBoxImage.Error);
+                    }
+                };
+                menu.Items.Add(mi);
+            }
+        }
+        menu.PlacementTarget = BtnMenuSystem;
+        menu.IsOpen = true;
+    }
+
+    private async Task CheckUpdatesSilentlyAsync()
+    {
+        var result = await UpdateCheckerService.CheckForUpdatesAsync();
+        if (result != null && result.IsUpdateAvailable)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                TxtStatusMeasure.Text = $"✨ نسخه جدید v{result.LatestVersion} نگارستان کَد منتشر شده است! (دکمه آپدیت را بزنید)";
+            });
+        }
+    }
+
+    private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        TxtStatusMeasure.Text = "در حال بررسی انتشار نسخه جدید...";
+        var res = await UpdateCheckerService.CheckForUpdatesAsync();
+        TxtStatusMeasure.Text = string.Empty;
+
+        if (res == null)
+        {
+            MessageBox.Show("امکان ارتباط با سرور بررسی نسخه وجود نداشت. اتصال اینترنت را بررسی کنید.",
+                "بررسی نسخه جدید", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (res.IsUpdateAvailable)
+        {
+            var ans = MessageBox.Show(
+                $"نسخه جدید نگارستان کَد (v{res.LatestVersion}) منتشر شده است!\nنسخه فعلی شما: v{res.CurrentVersion}\n\nآیا مایل به باز کردن صفحه دریافت نسخه جدید هستید؟",
+                "نسخه جدید موجود است",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Information,
+                MessageBoxResult.Yes,
+                MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+
+            if (ans == MessageBoxResult.Yes)
+                Process.Start(new ProcessStartInfo { FileName = res.DownloadPageUrl, UseShellExecute = true });
+        }
+        else
+        {
+            MessageBox.Show($"شما از جدیدترین نسخه نگارستان کَد (v{res.CurrentVersion}) استفاده می‌کنید.",
+                "به‌روز هستید", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    
+    private bool EnsureFeatureEditable()
+    {
+        if (_isFeatureSelectionCleared)
+        {
+            MessageBox.Show("هیچ محدوده‌ای در حالت انتخاب نیست. لطفاً ابتدا یک محدوده را از لیست انتخاب کنید یا محدوده جدید بسازید.",
+                "بدون محدوده فعال", MessageBoxButton.OK, MessageBoxImage.Information);
+            return false;
+        }
+        if (_activeFeature.IsLocked)
+        {
+            MessageBox.Show($"محدوده «{_activeFeature.Name}» قفل شده است. برای ویرایش یا حذف، ابتدا قفل آن را باز کنید (🔒).",
+                "محدوده قفل است", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        return true;
+    }
+
+    private void BtnUnselectFeature_Click(object sender, RoutedEventArgs e)
+    {
+        _isFeatureSelectionCleared = true;
+        _isUpdatingFeatureUi = true;
+        LstFeatures.SelectedItem = null;
+        _isUpdatingFeatureUi = false;
+        CadCanvas.SelectedPointIndex = -1;
+        SatelliteMap.SelectedPointIndex = -1;
+        SyncActiveFeatureEditors();
+        RecalculateAndRefresh(recalculateAllFeatures: false);
+        TxtStatusMeasure.Text = "انتخاب محدوده لغو شد (تمام محدوده‌ها همچنان قابل مشاهده هستند و ویرایش قفل است).";
+    }
+
+    private void BtnLockFeature_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isFeatureSelectionCleared) return;
+        _activeFeature.IsLocked = !_activeFeature.IsLocked;
+        SyncActiveFeatureEditors();
+        MarkDirty();
+        TxtStatusMeasure.Text = _activeFeature.IsLocked
+            ? $"🔒 محدوده «{_activeFeature.Name}» قفل شد."
+            : $"🔓 قفل محدوده «{_activeFeature.Name}» باز شد.";
+    }
+
+    private void BtnIsolateLayer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_cadModel == null || _cadModel.Layers.Count == 0) return;
+        if (LstLayers.SelectedItem is not CadLayerItem selLayer)
+        {
+            MessageBox.Show("لطفاً ابتدا یک لایه را از لیست لایه‌ها انتخاب کنید.", "ایزوله کردن لایه", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        foreach (var l in _cadModel.Layers)
+            l.IsVisible = string.Equals(l.Name, selLayer.Name, StringComparison.OrdinalIgnoreCase);
+        CadCanvas.RefreshVisibleLayers();
+        TxtStatusMeasure.Text = $"لایه «{selLayer.Name}» ایزوله شد.";
+    }
+
+    private void BtnOcrImport_Click(object sender, RoutedEventArgs e)
+    {
+        var win = new OcrImportWindow(ActiveUtmZone, ActiveIsNorthern, _appSettings.VisionApiKey) { Owner = this };
+        if (win.ShowDialog() != true || win.ConfirmedPoints.Count < 3) return;
+
+        RecordUndoSnapshot();
+        var feat = new SurveyFeature
+        {
+            Name = win.ConfirmedFeatureName,
+            OwnerName = win.ConfirmedFeatureName,
+            ColorHex = SurveyFeature.PickPaletteColor(_features.Count),
+            IsClosedPolygon = true,
+            IsVisible = true
+        };
+        foreach (var op in win.ConfirmedPoints)
+        {
+            var geo = CoordinateConverter.UtmToLatLon(op.Easting, op.Northing, ActiveUtmZone, ActiveIsNorthern);
+            feat.Points.Add(new SurveyPoint
+            {
+                Label = op.Label,
+                Easting = op.Easting,
+                Northing = op.Northing,
+                Latitude = geo.Latitude,
+                Longitude = geo.Longitude,
+                UtmZone = ActiveUtmZone,
+                IsNorthernHemisphere = ActiveIsNorthern,
+                Description = "استخراج خودکار از برگه UTM"
+            });
+        }
+        GeometryCalculator.ReindexAndRelabel(feat.Points);
+        _features.Add(feat);
+        _isFeatureSelectionCleared = false;
+        _activeFeature = feat;
+        RefreshFeatureFilter();
+        LstFeatures.SelectedItem = feat;
+        SyncActiveFeatureEditors();
+        RecalculateAndRefresh(recalculateAllFeatures: true);
+        ZoomBothToFeature(feat);
+        MarkDirty();
+        TxtStatusMeasure.Text = $"محدوده «{feat.Name}» با {feat.Points.Count} نقطه از برگه نقشه ساخته شد.";
+    }
+
+    private void BtnPlotWindow_Click(object sender, RoutedEventArgs e)
+    {
+        bool enable = !(CadCanvas.IsPlotWindowMode || SatelliteMap.IsPlotWindowMode);
+        CadCanvas.IsPlotWindowMode = enable;
+        SatelliteMap.IsPlotWindowMode = enable;
+        CadCanvas.Cursor = enable ? System.Windows.Input.Cursors.Cross : System.Windows.Input.Cursors.Arrow;
+        SatelliteMap.Cursor = System.Windows.Input.Cursors.Cross;
+        TxtStatusMeasure.Text = enable
+            ? "🖨️ چاپ کادر دلخواه: یک مستطیل روی نقشه CAD یا ماهواره بکشید (برای لغو Esc بزنید)."
+            : string.Empty;
+    }
+
+    private void OnPlotWindowSelected(double minX, double minY, double maxX, double maxY)
+    {
+        CadCanvas.IsPlotWindowMode = false;
+        SatelliteMap.IsPlotWindowMode = false;
+        TxtStatusMeasure.Text = string.Empty;
+
+        _printSettings.HasCustomPlotBounds = true;
+        _printSettings.PlotMinX = minX;
+        _printSettings.PlotMinY = minY;
+        _printSettings.PlotMaxX = maxX;
+        _printSettings.PlotMaxY = maxY;
+        _printSettings.UseGroundArea = _appSettings.UseGroundMeasurements;
+        _printSettings.SatelliteProvider = SatelliteMap.Provider;
+        if (string.IsNullOrWhiteSpace(_printSettings.EngineerOrCompany) && !string.IsNullOrWhiteSpace(_appSettings.DefaultOrganizationName))
+            _printSettings.EngineerOrCompany = _appSettings.DefaultOrganizationName;
+        if (string.IsNullOrWhiteSpace(_printSettings.LogoPath) && !string.IsNullOrWhiteSpace(_appSettings.DefaultLogoPath))
+            _printSettings.LogoPath = _appSettings.DefaultLogoPath;
+        if (_cadModel == null && _printSettings.MapMode != PrintMapMode.SatelliteOnly)
+            _printSettings.MapMode = PrintMapMode.SatelliteOnly;
+
+        var win = new PrintPreviewWindow(
+            _cadModel, _features.ToList(), _isFeatureSelectionCleared ? null : _activeFeature.Id, _overlaps,
+            _printSettings, _appSettings.UsePersianDigits,
+            ActiveUtmZone, ActiveIsNorthern, SatelliteMap.CenterLat, SatelliteMap.CenterLon,
+            _dimensions, _pins)
+        { Owner = this };
+        win.ShowDialog();
+        _printSettings.HasCustomPlotBounds = false;
+    }
+
+
+    private string PromptSimpleInput(string title, string label, string defaultValue)
+    {
+        var dlg = new Window
+        {
+            Title = title, Width = 340, Height = 155,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this, ResizeMode = ResizeMode.NoResize,
+            FlowDirection = FlowDirection.RightToLeft,
+            Background = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+        };
+        var sp = new StackPanel { Margin = new Thickness(14) };
+        sp.Children.Add(new TextBlock { Text = label, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 6) });
+        var tb = new TextBox { Text = defaultValue, Margin = new Thickness(0, 0, 0, 12) };
+        tb.SelectAll();
+        sp.Children.Add(tb);
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+        var ok = new Button { Content = "تأیید", IsDefault = true, Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 0, 6, 0) };
+        var cancel = new Button { Content = "انصراف", IsCancel = true, Padding = new Thickness(12, 5, 12, 5) };
+        ok.Click += (_, _) => dlg.DialogResult = true;
+        btns.Children.Add(ok);
+        btns.Children.Add(cancel);
+        sp.Children.Add(btns);
+        dlg.Content = sp;
+        return dlg.ShowDialog() == true ? tb.Text.Trim() : string.Empty;
+    }
+
+    private void BtnBookmarks_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        var addItem = new MenuItem { Header = "➕ ذخیره موقعیت فعلی به عنوان نشانک جدید" };
+        addItem.Click += (_, _) =>
+        {
+            var utm = CoordinateConverter.LatLonToUtm(SatelliteMap.CenterLat, SatelliteMap.CenterLon, ActiveUtmZone);
+            string defaultName = $"نشانک {_appSettings.SpatialBookmarks.Count + 1}";
+            string name = PromptSimpleInput("افزودن نشانک مکانی", "نام نشانک:", defaultName);
+            if (string.IsNullOrWhiteSpace(name)) return;
+            _appSettings.SpatialBookmarks.Add(new SpatialBookmark
+            {
+                Name = name.Trim(),
+                CenterEasting = utm.Easting,
+                CenterNorthing = utm.Northing,
+                ViewSpanMeters = SatelliteMap.Zoom,
+                UtmZone = ActiveUtmZone,
+                IsNorthern = ActiveIsNorthern
+            });
+            SettingsService.Save(_appSettings);
+            TxtStatusMeasure.Text = $"🔖 نشانک «{name.Trim()}» ذخیره شد.";
+        };
+        menu.Items.Add(addItem);
+
+        if (_appSettings.SpatialBookmarks.Count > 0)
+        {
+            menu.Items.Add(new Separator());
+            foreach (var bm in _appSettings.SpatialBookmarks.ToList())
+            {
+                var captured = bm;
+                var mi = new MenuItem { Header = $"📍 {captured.Name}" };
+                mi.Click += (_, _) =>
+                {
+                    var geo = CoordinateConverter.UtmToLatLon(captured.CenterEasting, captured.CenterNorthing, captured.UtmZone, captured.IsNorthern);
+                    SatelliteMap.SetView(geo.Latitude, geo.Longitude, Math.Clamp(captured.ViewSpanMeters, 10, 20), raiseEvent: false);
+                    CadCanvas.ZoomToWorldPoint(captured.CenterEasting, captured.CenterNorthing, 180.0);
+                    TxtStatusMeasure.Text = $"پرش به نشانک «{captured.Name}»";
+                };
+
+                var delMi = new MenuItem { Header = "🗑️ حذف" };
+                delMi.Click += (_, _) =>
+                {
+                    _appSettings.SpatialBookmarks.Remove(captured);
+                    SettingsService.Save(_appSettings);
+                };
+                mi.Items.Add(new MenuItem { Header = "🎯 رفتن به این موقعیت" });
+                ((MenuItem)mi.Items[0]).Click += (_, _) =>
+                {
+                    var geo = CoordinateConverter.UtmToLatLon(captured.CenterEasting, captured.CenterNorthing, captured.UtmZone, captured.IsNorthern);
+                    SatelliteMap.SetView(geo.Latitude, geo.Longitude, Math.Clamp(captured.ViewSpanMeters, 10, 20), raiseEvent: false);
+                    CadCanvas.ZoomToWorldPoint(captured.CenterEasting, captured.CenterNorthing, 180.0);
+                };
+                mi.Items.Add(delMi);
+                menu.Items.Add(mi);
+            }
+        }
+
+        menu.PlacementTarget = BtnMenuGis;
+        menu.IsOpen = true;
+    }
+
+    
+    private void BtnAiAssistant_Click(object sender, RoutedEventArgs e)
+    {
+        var active = _isFeatureSelectionCleared ? null : _activeFeature;
+        var win = new AiAssistantWindow(_features.ToList(), active, _cadModel, _appSettings) { Owner = this };
+        win.ShowDialog();
+        if (win.FeatureUpdated)
+        {
+            MarkDirty();
+            RecalculateAndRefresh(recalculateAllFeatures: false);
+        }
+    }
+
+    private void BtnCaseManagement_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isFeatureSelectionCleared)
+        {
+            MessageBox.Show("لطفاً ابتدا یک محدوده را از لیست انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var win = new CaseManagementWindow(_activeFeature, _appSettings) { Owner = this };
+        win.ShowDialog();
+        if (win.Changed)
+        {
+            MarkDirty();
+            RecalculateAndRefresh(recalculateAllFeatures: false);
+        }
+    }
+
+    private void BtnArchiveTools_Click(object sender, RoutedEventArgs e)
+    {
+        var doc = BuildCurrentProjectDocument();
+        var active = _isFeatureSelectionCleared ? null : _activeFeature;
+        var win = new ArchiveToolsWindow(doc, _features.ToList(), active, _printSettings, _appSettings.UseGroundMeasurements, _appSettings.UsePersianDigits)
+        { Owner = this };
+        if (win.ShowDialog() == true && !string.IsNullOrWhiteSpace(win.ProjectPathToOpen))
+        {
+            _ = LoadProjectFromPathAsync(win.ProjectPathToOpen);
+        }
+    }
+
+    private void BtnLiveGps_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        if (_liveGps != null && _liveGps.IsRunning)
+        {
+            var addPt = new MenuItem { Header = "📍 ثبت موقعیت فعلی GPS به عنوان گوشه جدید" };
+            addPt.Click += (_, _) =>
+            {
+                if (_liveGps.LastFix is LiveGpsFix fix)
+                {
+                    var utm = CoordinateConverter.LatLonToUtm(fix.Latitude, fix.Longitude, ActiveUtmZone);
+                    AddSurveyPoint(utm.Easting, utm.Northing, fix.Latitude, fix.Longitude, $"برداشت زنده GPS ({fix.FixQuality})");
+                }
+                else
+                {
+                    MessageBox.Show("هنوز سیگنال معتبر GPS دریافت نشده است.", "GPS زنده", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            };
+            var stopItem = new MenuItem { Header = "⏹️ قطع اتصال GPS زنده" };
+            stopItem.Click += (_, _) =>
+            {
+                _liveGps.Stop();
+                CadCanvas.SetLiveGpsLocation(null, null);
+                SatelliteMap.SetLiveGpsLocation(null, null);
+                BtnMenuGis.Content = "🌐 GIS و نقشه ▾";
+            };
+            menu.Items.Add(addPt);
+            menu.Items.Add(stopItem);
+        }
+        else
+        {
+            var comItem = new MenuItem { Header = "🔌 اتصال از طریق پورت سریال / بلوتوث (COM)" };
+            comItem.Click += (_, _) =>
+            {
+                string port = PromptSimpleInput("اتصال GPS سریال", "نام پورت (مثلاً COM3 یا COM5):", "COM3");
+                if (string.IsNullOrWhiteSpace(port)) return;
+                EnsureLiveGpsInitialized();
+                _liveGps!.StartComPort(port.Trim(), 9600);
+                BtnMenuGis.Content = $"🌐 GIS (GPS:{port.Trim()}) ▾";
+            };
+            var tcpItem = new MenuItem { Header = "📶 اتصال از طریق شبکه / موبایل (TCP NMEA)" };
+            tcpItem.Click += (_, _) =>
+            {
+                string addr = PromptSimpleInput("اتصال TCP NMEA", "آدرس و پورت (مثلاً 127.0.0.1:10110):", "127.0.0.1:10110");
+                if (string.IsNullOrWhiteSpace(addr)) return;
+                var parts = addr.Split(':');
+                int port = parts.Length > 1 && int.TryParse(parts[1], out int p) ? p : 10110;
+                EnsureLiveGpsInitialized();
+                _liveGps!.StartTcpStream(parts[0].Trim(), port);
+                BtnMenuGis.Content = "🌐 GIS (GPS:TCP) ▾";
+            };
+            menu.Items.Add(comItem);
+            menu.Items.Add(tcpItem);
+        }
+        menu.PlacementTarget = BtnMenuGis;
+        menu.IsOpen = true;
+    }
+
+    private void EnsureLiveGpsInitialized()
+    {
+        if (_liveGps != null) return;
+        _liveGps = new LiveGpsService();
+        _liveGps.StatusChanged += msg => Dispatcher.BeginInvoke(() => TxtStatusMeasure.Text = msg);
+        _liveGps.FixReceived += fix => Dispatcher.BeginInvoke(() =>
+        {
+            var utm = CoordinateConverter.LatLonToUtm(fix.Latitude, fix.Longitude, ActiveUtmZone);
+            CadCanvas.SetLiveGpsLocation(utm.Easting, utm.Northing);
+            SatelliteMap.SetLiveGpsLocation(fix.Latitude, fix.Longitude);
+            TxtStatusMeasure.Text = $"📡 GPS زنده [{fix.FixQuality} | {fix.Satellites} ماهواره] — E={utm.Easting:F2}, N={utm.Northing:F2}";
+        });
+    }
+
+    private void BtnCommandPalette_Click(object sender, RoutedEventArgs e)
+    {
+        var entries = new List<CommandPaletteEntry>
+        {
+            new() { Title = "🖨️ چاپ کادر دلخواه (Plot Window)", Category = "چاپ", Keywords = "چاپ کادر plot print", Execute = () => BtnPlotWindow_Click(this, new RoutedEventArgs()) },
+            new() { Title = "📄 استخراج خودکار UTM از عکس و PDF", Category = "ورودی", Keywords = "ocr عکس pdf utm استخراج", Execute = () => BtnOcrImport_Click(this, new RoutedEventArgs()) },
+            new() { Title = "✨ دستیار هوش مصنوعی (Gemini Copilot و گزارش‌نویس)", Category = "هوش مصنوعی", Keywords = "ai gemini هوش مصنوعی گزارش استعلام", Execute = () => BtnAiAssistant_Click(this, new RoutedEventArgs()) },
+            new() { Title = "🏗️ ابزارهای شهرسازی (اصلاحی، پَخ، تفکیک چندقطعه‌ای، تراکم، حریم)", Category = "شهرسازی", Keywords = "پخ تفکیک اصلاحی تراکم حریم داتوم", Execute = () => BtnUrbanTools_Click(this, new RoutedEventArgs()) },
+            new() { Title = "⚖️ پرونده ماده ۱۰۰، سوابق بازدید و ماشین‌حساب عوارض", Category = "شهرسازی", Keywords = "ماده 100 بازدید عوارض ضریب P", Execute = () => BtnCaseManagement_Click(this, new RoutedEventArgs()) },
+            new() { Title = "📦 بایگانی، مقایسه پروژه، خروجی HTML موبایل، اکسل مدیریتی و Stakeout", Category = "بایگانی و خروجی", Keywords = "بایگانی diff html excel ngpack stakeout", Execute = () => BtnArchiveTools_Click(this, new RoutedEventArgs()) },
+            new() { Title = "🌐 اتصال به سرور GIS سازمانی (WMS / WFS / PostGIS)", Category = "GIS", Keywords = "gis wms wfs postgis", Execute = () => BtnGisServer_Click(this, new RoutedEventArgs()) },
+            new() { Title = "⛰️ تحلیل ارتفاع DEM، شیب و پروفیل طولی", Category = "تحلیل", Keywords = "ارتفاع شیب dem پروفیل", Execute = () => BtnElevationProfile_Click(this, new RoutedEventArgs()) },
+            new() { Title = "🗺️ ژئورفرنس نقشه اسکن‌شده و عکس هوایی", Category = "نقشه", Keywords = "ژئورفرنس اسکن عکس هوایی", Execute = () => BtnGeoreference_Click(this, new RoutedEventArgs()) },
+            new() { Title = "📡 اتصال GPS زنده میدانی (COM / TCP)", Category = "میدانی", Keywords = "gps rtk nmea زنده", Execute = () => BtnLiveGps_Click(this, new RoutedEventArgs()) },
+            new() { Title = "🔓 لغو انتخاب محدوده فعلی (Unselect)", Category = "محدوده", Keywords = "لغو انتخاب unselect", Execute = () => BtnUnselectFeature_Click(this, new RoutedEventArgs()) },
+            new() { Title = "🖨️ پیش‌نمایش چاپ رسمی و خروجی Word", Category = "چاپ", Keywords = "پرینت رسمی word docx", Execute = () => BtnOfficialPrint_Click(this, new RoutedEventArgs()) },
+            new() { Title = "⚙️ تنظیمات برنامه و کلید API هوش مصنوعی", Category = "تنظیمات", Keywords = "تنظیمات api کلید", Execute = () => BtnSettings_Click(this, new RoutedEventArgs()) }
+        };
+
+        foreach (var f in _features.OrderByDescending(x => x.CreatedAtUtc).Take(200))
+        {
+            var captured = f;
+            entries.Add(new CommandPaletteEntry
+            {
+                Title = $"📍 {captured.DisplayTitleWithDate} ({captured.EffectiveOwnerName})",
+                Category = "محدوده",
+                Keywords = $"{captured.ParcelNumber} {captured.GroupName} {captured.LandUse} {captured.CreatedAtShamsi}",
+                Execute = () =>
+                {
+                    SelectFeatureById(captured.Id);
+                    if (captured.Points.Count > 0) ZoomBothToFeature(captured);
+                }
+            });
+        }
+
+        var win = new CommandPaletteWindow(entries) { Owner = this };
+        win.ShowDialog();
+    }
+
+    #endregion
+
+    #region منوهای کشویی نوار ابزار بهینه (۲ ردیفه — نسخه 1.7.0)
+
+    private void UpdateLayersMenuHighlight(bool isLandUseToolActive)
+    {
+        bool anyActive = isLandUseToolActive || _appSettings.EnableDwgSwipeOverlay || SatelliteMap.EnableTemporalSwipe;
+        if (anyActive)
+        {
+            BtnMenuLayers.Background = new SolidColorBrush(Color.FromRgb(14, 116, 144));
+            BtnMenuLayers.BorderBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+        }
+        else
+        {
+            BtnMenuLayers.ClearValue(Button.BackgroundProperty);
+            BtnMenuLayers.ClearValue(Button.BorderBrushProperty);
+        }
+    }
+
+    private ContextMenu CreateToolbarDropdown(Button anchor)
+    {
+        var menu = new ContextMenu
+        {
+            FlowDirection = FlowDirection.RightToLeft,
+            PlacementTarget = anchor,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom
+        };
+        return menu;
+    }
+
+    private static MenuItem MakeDropdownItem(string header, Action onClick, bool isChecked = false)
+    {
+        var mi = new MenuItem { Header = header };
+        if (isChecked)
+        {
+            mi.IsCheckable = true;
+            mi.IsChecked = true;
+        }
+        mi.Click += (_, _) => onClick();
+        return mi;
+    }
+
+    private void BtnMenuProject_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = CreateToolbarDropdown(BtnMenuProject);
+        menu.Items.Add(MakeDropdownItem("💾 ذخیره پروژه (Ctrl+S)", () => BtnSaveProject_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("💾 ذخیره با نام جدید (Ctrl+Shift+S)", () => SaveProjectSmart(forceSaveAs: true)));
+        menu.Items.Add(MakeDropdownItem("📁 باز کردن پروژه (.cadproj)", () => BtnLoadProject_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeDropdownItem("🕘 پروژه‌ها و فایل‌های اخیر...", () => BtnRecentProjects_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("📦 بایگانی، مقایسه پروژه و بسته قابل حمل (.ngpack)", () => BtnArchiveTools_Click(this, new RoutedEventArgs())));
+        menu.IsOpen = true;
+    }
+
+    private void BtnMenuImport_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = CreateToolbarDropdown(BtnMenuImport);
+        menu.Items.Add(MakeDropdownItem("📥 ایمپورت با پیش‌نمایش (Excel / CSV / KML / SHP / GPX / GSI)", () => BtnImportPoints_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("📄 استخراج خودکار UTM از عکس یا PDF نقشه", () => BtnOcrImport_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("📷 ورود عکس‌های میدانی GPS (EXIF GeoPhotos)", () => BtnImportGeoPhotos_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeDropdownItem("📋 پیست مختصات یا لینک گوگل‌مپ (Ctrl+V)", () => BtnPasteCoords_Click(this, new RoutedEventArgs())));
+        menu.IsOpen = true;
+    }
+
+    private void BtnMenuExport_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = CreateToolbarDropdown(BtnMenuExport);
+        menu.Items.Add(MakeDropdownItem("📊 خروجی Excel (جدول مختصات و محدوده‌ها)", () => BtnExportExcel_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("📄 خروجی CSV / TXT", () => BtnExportCsv_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("📐 خروجی اتوکد (DXF)", () => BtnExportDxf_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("🌍 خروجی گوگل ارث (KML / KMZ)", () => BtnExportKml_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("🗺️ خروجی استاندارد GIS (GeoJSON / Shapefile)", () => BtnExportGis_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeDropdownItem("🌐 نقشه تعاملی HTML موبایل، اکسل مدیریتی، Stakeout و .ngpack", () => BtnArchiveTools_Click(this, new RoutedEventArgs())));
+        menu.IsOpen = true;
+    }
+
+    private void BtnMenuPrint_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = CreateToolbarDropdown(BtnMenuPrint);
+        menu.Items.Add(MakeDropdownItem("🖨️ پرینت رسمی و کارتوش / خروجی Word (Ctrl+P)", () => BtnOfficialPrint_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("🔲 چاپ کادر دلخواه از نقشه (Plot Window)", () => BtnPlotWindow_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("📚 چاپ گروهی چندین ملک (PDF / PNG)", () => BtnBatchPrint_Click(this, new RoutedEventArgs())));
+        menu.IsOpen = true;
+    }
+
+    private void BtnMenuUrban_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = CreateToolbarDropdown(BtnMenuUrban);
+        menu.Items.Add(MakeDropdownItem("🏗️ ابزارهای شهرسازی (اصلاحی، پخ نبش، تفکیک، تجمیع، تراکم)", () => BtnUrbanTools_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("⚖️ پرونده ماده ۱۰۰، سوابق بازدید و ماشین‌حساب عوارض", () => BtnCaseManagement_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("⛰️ تحلیل ارتفاع DEM، شیب و پروفیل طولی", () => BtnElevationProfile_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeDropdownItem("📊 داشبورد آماری مساحت‌ها و کاربری‌ها", () => BtnDashboard_Click(this, new RoutedEventArgs())));
+        menu.IsOpen = true;
+    }
+
+    private void BtnMenuGis_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = CreateToolbarDropdown(BtnMenuGis);
+        menu.Items.Add(MakeDropdownItem("🌐 سرور GIS (WMS / WFS / ArcGIS REST / PostGIS)", () => BtnGisServer_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("🗺️ ژئورفرنس نقشه کاغذی یا عکس هوایی", () => BtnGeoreference_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem(_liveGps?.IsRunning == true ? "📡 GPS زنده (متصل — تنظیمات / ثبت نقطه)..." : "📡 اتصال GPS زنده میدانی (COM / TCP)...", () => BtnLiveGps_Click(this, new RoutedEventArgs()), _liveGps?.IsRunning == true));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeDropdownItem("🔖 نشانک‌های مکانی (Spatial Bookmarks)...", () => BtnBookmarks_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("📦 بایگانی پروژه‌ها و مقایسه تغییرات (Diff)", () => BtnArchiveTools_Click(this, new RoutedEventArgs())));
+        menu.IsOpen = true;
+    }
+
+    private void BtnMenuLayers_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = CreateToolbarDropdown(BtnMenuLayers);
+        menu.Items.Add(MakeDropdownItem("🛰️ مدیریت سرویس‌دهنده‌های نقشه، Wayback و پهپاد", () => BtnManageMaps_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("🌗 پرده کشویی مقایسه DWG روی ماهواره", () => BtnToggleSwipeOverlay_Click(this, new RoutedEventArgs()), _appSettings.EnableDwgSwipeOverlay));
+        menu.Items.Add(MakeDropdownItem("🕰️ مقایسه زمانی تصاویر ماهواره‌ای (Wayback)", () => BtnToggleTemporalSwipe_Click(this, new RoutedEventArgs()), SatelliteMap.EnableTemporalSwipe));
+        menu.Items.Add(MakeDropdownItem("📥 دانلود آفلاین کاشی‌های ماهواره‌ای محدوده فعلی", () => BtnOfflineDownload_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeDropdownItem("🎨 یافتن و هایلایت هم‌کاربری روی نقشه (کلید 8)", () => BtnToolLandUse_Click(this, new RoutedEventArgs()), CadCanvas.ToolMode == CanvasToolMode.LandUseInspector));
+        menu.Items.Add(MakeDropdownItem("🔎 جستجوی متن داخل نقشه DWG (Ctrl+F)", () => BtnToggleDwgSearch_Click(this, new RoutedEventArgs())));
+        menu.IsOpen = true;
+    }
+
+    private void BtnMenuSystem_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = CreateToolbarDropdown(BtnMenuSystem);
+        menu.Items.Add(MakeDropdownItem("⚙️ تنظیمات برنامه و کلید API", () => BtnSettings_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem($"🧩 افزونه‌های جانبی ({_loadedPlugins.Count})...", () => BtnPluginsMenu_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("🔄 بررسی انتشار نسخه جدید", () => BtnCheckUpdates_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeDropdownItem("ℹ️ درباره نگارستان کَد", () => BtnAbout_Click(this, new RoutedEventArgs())));
+        menu.IsOpen = true;
+    }
+
+    #endregion
+
+}

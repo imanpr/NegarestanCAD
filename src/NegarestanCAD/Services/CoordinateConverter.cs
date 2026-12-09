@@ -230,4 +230,67 @@ public static class CoordinateConverter
 
     private static double DegreesToRadians(double deg) => deg * Math.PI / 180.0;
     private static double RadiansToDegrees(double rad) => rad * 180.0 / Math.PI;
+
+    #region تبدیل داتوم و هماهنگی با سامانه شمیم (ITRF2014 / ED50 / شیفت محلی)
+
+    /// <summary>اعمال تبدیل داتوم (شیفت ژئوسنتریک 3D + کالیبراسیون مسطح) روی مختصات UTM برای هماهنگی با شمیم/کاداستر</summary>
+    public static UtmCoordinate ApplyDatumShift(double easting, double northing, int zone, bool isNorthern, NegarestanCAD.Models.DatumShiftSettings? shift)
+    {
+        if (shift == null) return new UtmCoordinate(easting, northing, zone, isNorthern);
+        var (dx, dy, dz, dE, dN) = ResolveShiftParameters(shift);
+        if (Math.Abs(dx) < 1e-9 && Math.Abs(dy) < 1e-9 && Math.Abs(dz) < 1e-9 && Math.Abs(dE) < 1e-9 && Math.Abs(dN) < 1e-9)
+            return new UtmCoordinate(easting, northing, zone, isNorthern);
+
+        var geo = UtmToLatLon(easting, northing, zone, isNorthern);
+        var shiftedGeo = ApplyGeocentricShift(geo.Latitude, geo.Longitude, dx, dy, dz);
+        var utm = LatLonToUtm(shiftedGeo.Latitude, shiftedGeo.Longitude, zone);
+        return new UtmCoordinate(utm.Easting + dE, utm.Northing + dN, zone, isNorthern);
+    }
+
+    /// <summary>معکوس تبدیل داتوم (تبدیل مختصات سامانه محلی/شمیم/ED50 به WGS84 استاندارد)</summary>
+    public static UtmCoordinate RemoveDatumShift(double easting, double northing, int zone, bool isNorthern, NegarestanCAD.Models.DatumShiftSettings? shift)
+    {
+        if (shift == null) return new UtmCoordinate(easting, northing, zone, isNorthern);
+        var (dx, dy, dz, dE, dN) = ResolveShiftParameters(shift);
+        var geo = UtmToLatLon(easting - dE, northing - dN, zone, isNorthern);
+        var shiftedGeo = ApplyGeocentricShift(geo.Latitude, geo.Longitude, -dx, -dy, -dz);
+        var utm = LatLonToUtm(shiftedGeo.Latitude, shiftedGeo.Longitude, zone);
+        return new UtmCoordinate(utm.Easting, utm.Northing, zone, isNorthern);
+    }
+
+    private static (double dx, double dy, double dz, double dE, double dN) ResolveShiftParameters(NegarestanCAD.Models.DatumShiftSettings s)
+    {
+        string preset = s.PresetName ?? "WGS84";
+        if (preset.Contains("ED50", StringComparison.OrdinalIgnoreCase))
+            return (-87.0 + s.DeltaX, -98.0 + s.DeltaY, -121.0 + s.DeltaZ, s.DeltaEastingMeters, s.DeltaNorthingMeters);
+        if (preset.Contains("ITRF", StringComparison.OrdinalIgnoreCase) || preset.Contains("شمیم", StringComparison.OrdinalIgnoreCase))
+            return (0.0 + s.DeltaX, 0.0 + s.DeltaY, 0.0 + s.DeltaZ, s.DeltaEastingMeters, s.DeltaNorthingMeters);
+        return (s.DeltaX, s.DeltaY, s.DeltaZ, s.DeltaEastingMeters, s.DeltaNorthingMeters);
+    }
+
+    private static GeoCoordinate ApplyGeocentricShift(double latDeg, double lonDeg, double dx, double dy, double dz)
+    {
+        double lat = DegreesToRadians(latDeg);
+        double lon = DegreesToRadians(lonDeg);
+        double sinLat = Math.Sin(lat), cosLat = Math.Cos(lat);
+        double sinLon = Math.Sin(lon), cosLon = Math.Cos(lon);
+
+        double n = SemiMajorAxisA / Math.Sqrt(1.0 - EccSq * sinLat * sinLat);
+        double x = n * cosLat * cosLon + dx;
+        double y = n * cosLat * sinLon + dy;
+        double z = n * (1.0 - EccSq) * sinLat + dz;
+
+        double p = Math.Sqrt(x * x + y * y);
+        double newLon = Math.Atan2(y, x);
+        double newLat = Math.Atan2(z, p * (1.0 - EccSq));
+        for (int i = 0; i < 5; i++)
+        {
+            double sL = Math.Sin(newLat);
+            double rn = SemiMajorAxisA / Math.Sqrt(1.0 - EccSq * sL * sL);
+            newLat = Math.Atan2(z + EccSq * rn * sL, p);
+        }
+        return new GeoCoordinate(RadiansToDegrees(newLat), RadiansToDegrees(newLon));
+    }
+
+    #endregion
 }

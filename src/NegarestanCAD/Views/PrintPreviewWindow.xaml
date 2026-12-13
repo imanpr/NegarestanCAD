@@ -1,7 +1,7 @@
 <Window x:Class="NegarestanCAD.Views.PrintPreviewWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="پیش‌نمایش و چاپ رسمی نقشه — نگارستان کَد"
+        Title="پیش‌نمایش و چاپ رسمی نقشه — نگارستان کد"
         Height="840" Width="1390"
         WindowStartupLocation="CenterOwner"
         FlowDirection="RightToLeft"

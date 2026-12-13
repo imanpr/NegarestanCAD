@@ -1,3 +1,4 @@
+using NegarestanCAD.Services;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -186,7 +187,7 @@ public partial class SplitParcelWindow : Window
         {
             if (!int.TryParse(TxtPartsCount.Text.Trim(), out int n) || n < 2 || n > 20)
             {
-                MessageBox.Show("تعداد قطعات باید عددی بین ۲ تا ۲۰ باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+                AppDialog.Show("تعداد قطعات باید عددی بین ۲ تا ۲۰ باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             SplitMode = ParcelSplitMode.EqualParts;
@@ -197,7 +198,7 @@ public partial class SplitParcelWindow : Window
             if (!int.TryParse(TxtGridRows.Text.Trim(), out int r) || r < 1 || r > 8 ||
                 !int.TryParse(TxtGridCols.Text.Trim(), out int c) || c < 1 || c > 8 || (r * c < 2))
             {
-                MessageBox.Show("تعداد ردیف و ستون باید بین ۱ تا ۸ و مجموع قطعات حداقل ۲ باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+                AppDialog.Show("تعداد ردیف و ستون باید بین ۱ تا ۸ و مجموع قطعات حداقل ۲ باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             SplitMode = ParcelSplitMode.TwoAxisGrid;
@@ -209,7 +210,7 @@ public partial class SplitParcelWindow : Window
             if (!double.TryParse(TxtTargetArea.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double val)
                 || val <= 0.5 || val >= _totalArea - 0.5)
             {
-                MessageBox.Show($"مساحت باید عددی بین 1 تا {_totalArea - 1:N1} مترمربع باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+                AppDialog.Show($"مساحت باید عددی بین 1 تا {_totalArea - 1:N1} مترمربع باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             SplitMode = ParcelSplitMode.CustomArea;

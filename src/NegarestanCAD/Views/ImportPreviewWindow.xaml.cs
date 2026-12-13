@@ -1,3 +1,4 @@
+using NegarestanCAD.Services;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -46,7 +47,7 @@ public partial class ImportPreviewWindow : Window
         SelectedFeatures = _options.Where(o => o.IsSelected).Select(o => o.Feature).ToList();
         if (SelectedFeatures.Count == 0)
         {
-            MessageBox.Show("حداقل یک محدوده را برای ایمپورت انتخاب کنید.", "هشدار", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("حداقل یک محدوده را برای ایمپورت انتخاب کنید.", "هشدار", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         DialogResult = true;

@@ -1,3 +1,4 @@
+using NegarestanCAD.Services;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -79,7 +80,7 @@ public partial class FeatureDetailsWindow : Window
         var att = _attachments.FirstOrDefault(a => a.Id == id);
         if (att == null || !File.Exists(att.FilePath))
         {
-            MessageBox.Show("فایل پیوست در مسیر ثبت‌شده یافت نشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("فایل پیوست در مسیر ثبت‌شده یافت نشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         try { Process.Start(new ProcessStartInfo(att.FilePath) { UseShellExecute = true }); }
@@ -126,7 +127,7 @@ public partial class FeatureDetailsWindow : Window
         string name = TxtFeatureName.Text.Trim();
         if (string.IsNullOrWhiteSpace(name))
         {
-            MessageBox.Show("نام محدوده نمی‌تواند خالی باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("نام محدوده نمی‌تواند خالی باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 

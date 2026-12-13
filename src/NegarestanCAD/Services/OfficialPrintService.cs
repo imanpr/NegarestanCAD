@@ -180,6 +180,49 @@ public static class OfficialPrintService
                 {
                     var stack = new StackPanel();
                     stack.Children.Add(rawTablesPanel);
+                    if (targetFeat.ReformAreaSqMeters > 0.01)
+                    {
+                        double grossA = settings.UseGroundArea ? targetFeat.Metrics.GroundAreaSqMeters : targetFeat.Metrics.PlanarAreaSqMeters;
+                        double dedA = Math.Min(grossA, targetFeat.ReformAreaSqMeters);
+                        double netA = Math.Max(0, grossA - dedA);
+                        double dedPct = grossA > 0.01 ? (dedA / grossA) * 100.0 : 0.0;
+                        string FmtA(double v) => persianDigits ? PersianTextHelper.ToPersianDigits($"{v:N2}") : $"{v:N2}";
+
+                        var cmpGrid = new Grid();
+                        for (int ci = 0; ci < 4; ci++) cmpGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        cmpGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                        cmpGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+                        string[] hdrs = { "مساحت وضع موجود", "کسری اصلاحی معبر", "درصد کسری", "مساحت خالص بلامانع" };
+                        string[] vals = { $"{FmtA(grossA)} م²", $"{FmtA(dedA)} م²", $"{FmtA(dedPct)}٪", $"{FmtA(netA)} م²" };
+                        Color[] valCols = { Color.FromRgb(15, 23, 42), Color.FromRgb(185, 28, 28), Color.FromRgb(180, 83, 9), Color.FromRgb(4, 120, 87) };
+
+                        for (int ci = 0; ci < 4; ci++)
+                        {
+                            var hCell = new Border
+                            {
+                                Background = new SolidColorBrush(Color.FromRgb(30, 58, 95)),
+                                BorderBrush = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                                BorderThickness = new Thickness(0.5),
+                                Padding = new Thickness(4, 3, 4, 3),
+                                Child = new TextBlock { Text = hdrs[ci], FontSize = 7.6, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextAlignment = TextAlignment.Center }
+                            };
+                            Grid.SetRow(hCell, 0); Grid.SetColumn(hCell, ci);
+                            cmpGrid.Children.Add(hCell);
+
+                            var vCell = new Border
+                            {
+                                Background = Brushes.White,
+                                BorderBrush = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                                BorderThickness = new Thickness(0.5),
+                                Padding = new Thickness(4, 3, 4, 3),
+                                Child = new TextBlock { Text = vals[ci], FontSize = 8.0, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(valCols[ci]), TextAlignment = TextAlignment.Center }
+                            };
+                            Grid.SetRow(vCell, 1); Grid.SetColumn(vCell, ci);
+                            cmpGrid.Children.Add(vCell);
+                        }
+                        stack.Children.Add(new Border { Margin = new Thickness(0, 6, 0, 0), Child = cmpGrid });
+                    }
                     stack.Children.Add(new Border
                     {
                         Margin = new Thickness(0, 6, 0, 0),
@@ -1259,6 +1302,46 @@ public static class OfficialPrintService
                 double vMinX = cx - vHalfW, vMaxX = cx + vHalfW;
                 double vMinY = cy - vHalfH, vMaxY = cy + vHalfH;
 
+                // تابع کمکی تطبیق رنگ DWG با پس‌زمینه روشن چاپ (یکسان با موتور رندر بوم اصلی)
+                Color ResolvePrintCadColor(RgbColor rgb, bool isDefaultWhite)
+                {
+                    if (_settings.GrayscaleDwgUnderlay)
+                        return Color.FromRgb(100, 116, 139);
+                    if (isDefaultWhite || (rgb.R > 240 && rgb.G > 240 && rgb.B > 240))
+                        return Color.FromRgb(30, 41, 59);
+                    return Color.FromRgb(rgb.R, rgb.G, rgb.B);
+                }
+
+                var hatchBrushCache = new Dictionary<ulong, Brush>();
+                Brush GetPrintHatchBrush(RgbColor rgb, bool isDefaultWhite, bool isSolid)
+                {
+                    Color c = ResolvePrintCadColor(rgb, isDefaultWhite);
+                    ulong key = ((ulong)(isSolid ? 1 : 0) << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
+                    if (!hatchBrushCache.TryGetValue(key, out var brush))
+                    {
+                        if (isSolid)
+                        {
+                            byte alpha = _settings.GrayscaleDwgUnderlay ? (byte)55 : (byte)220;
+                            brush = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+                        }
+                        else
+                        {
+                            // هاشور خطی مورب (مطابق CadCanvasControl برای لایه‌های Hatch Ayani و هاشورهای رنگی)
+                            var dg = new DrawingGroup();
+                            byte bgA = _settings.GrayscaleDwgUnderlay ? (byte)25 : (byte)95;
+                            byte lnA = _settings.GrayscaleDwgUnderlay ? (byte)110 : (byte)215;
+                            dg.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(bgA, c.R, c.G, c.B)), null, new RectangleGeometry(new Rect(0, 0, 8, 8))));
+                            dg.Children.Add(new GeometryDrawing(null, new Pen(new SolidColorBrush(Color.FromArgb(lnA, c.R, c.G, c.B)), 0.95), new LineGeometry(new Point(0, 8), new Point(8, 0))));
+                            dg.Freeze();
+                            brush = new DrawingBrush(dg) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 8, 8), ViewportUnits = BrushMappingMode.Absolute };
+                        }
+                        brush.Freeze();
+                        hatchBrushCache[key] = brush;
+                    }
+                    return brush;
+                }
+
+                // ۱. رسم هاشورها (پر و خطی)
                 var hIndices = _cad.SpatialGrid?.QueryHatches(vMinX, vMinY, vMaxX, vMaxY);
                 int hCount = hIndices?.Count ?? _cad.Hatches.Count;
                 for (int hi = 0; hi < hCount; hi++)
@@ -1282,33 +1365,123 @@ public static class OfficialPrintService
                     }
                     if (!hasLoop) continue;
                     geo.Freeze();
-                    Color hc = _settings.GrayscaleDwgUnderlay
-                        ? Color.FromArgb(hatch.IsSolid ? (byte)45 : (byte)20, 148, 163, 184)
-                        : Color.FromArgb(hatch.IsSolid ? (byte)155 : (byte)55, hatch.Color.R, hatch.Color.G, hatch.Color.B);
-                    dc.DrawGeometry(new SolidColorBrush(hc), null, geo);
+                    dc.DrawGeometry(GetPrintHatchBrush(hatch.Color, hatch.IsDefaultWhite, hatch.IsSolid), null, geo);
                 }
 
+                // ۲. رسم پلی‌لاین‌ها در دو پاس: اول پلی‌لاین‌های توپر (مثل حرف P پارکینگ) و سپس خطوط و نوارهای ضخیم (ConstantWidth)
                 var pIndices = _cad.SpatialGrid?.QueryPolylines(vMinX, vMinY, vMaxX, vMaxY);
                 int pCount = pIndices?.Count ?? _cad.Polylines.Count;
-                for (int pi = 0; pi < pCount; pi++)
+                for (int pass = 0; pass < 2; pass++)
                 {
-                    var poly = _cad.Polylines[pIndices != null ? pIndices[pi] : pi];
-                    if (poly.Points.Count < 2 || !visibleLayers.Contains(poly.LayerName)) continue;
-                    if (poly.MaxX < vMinX || poly.MinX > vMaxX || poly.MaxY < vMinY || poly.MinY > vMaxY) continue;
-
-                    var pts = poly.Points.Select(p => W2S(p.X, p.Y)).ToArray();
-                    Pen pen = _settings.GrayscaleDwgUnderlay
-                        ? grayPen
-                        : new Pen(new SolidColorBrush(poly.IsDefaultWhite ? Color.FromRgb(60, 70, 85) : Color.FromRgb(poly.Color.R, poly.Color.G, poly.Color.B)), 0.7);
-
-                    var geo = new StreamGeometry();
-                    using (var ctx = geo.Open())
+                    bool drawFilledPass = (pass == 0);
+                    for (int pi = 0; pi < pCount; pi++)
                     {
-                        ctx.BeginFigure(pts[0], false, poly.IsClosed);
-                        ctx.PolyLineTo(pts.Skip(1).ToArray(), true, false);
+                        var poly = _cad.Polylines[pIndices != null ? pIndices[pi] : pi];
+                        if (poly.IsFilled != drawFilledPass) continue;
+                        if (poly.Points.Count < 2 || !visibleLayers.Contains(poly.LayerName)) continue;
+                        if (poly.MaxX < vMinX || poly.MinX > vMaxX || poly.MaxY < vMinY || poly.MinY > vMaxY) continue;
+
+                        var pts = poly.Points.Select(p => W2S(p.X, p.Y)).ToArray();
+                        var geo = new StreamGeometry();
+                        using (var ctx = geo.Open())
+                        {
+                            ctx.BeginFigure(pts[0], isFilled: poly.IsFilled, isClosed: poly.IsClosed || poly.IsFilled);
+                            ctx.PolyLineTo(pts.Skip(1).ToArray(), !poly.IsFilled, false);
+                        }
+                        geo.Freeze();
+
+                        if (poly.IsFilled)
+                        {
+                            dc.DrawGeometry(GetPrintHatchBrush(poly.Color, poly.IsDefaultWhite, isSolid: true), null, geo);
+                        }
+                        else if (poly.WorldWidth > 0)
+                        {
+                            double pxWidth = Math.Clamp(poly.WorldWidth * scale, 1.0, 80.0);
+                            Color wc = ResolvePrintCadColor(poly.Color, poly.IsDefaultWhite);
+                            var widePen = new Pen(new SolidColorBrush(Color.FromArgb(225, wc.R, wc.G, wc.B)), pxWidth)
+                            {
+                                StartLineCap = PenLineCap.Round,
+                                EndLineCap = PenLineCap.Round,
+                                LineJoin = PenLineJoin.Round
+                            };
+                            widePen.Freeze();
+                            dc.DrawGeometry(null, widePen, geo);
+                        }
+                        else
+                        {
+                            Color pc = ResolvePrintCadColor(poly.Color, poly.IsDefaultWhite);
+                            Pen pen;
+                            if (_settings.GrayscaleDwgUnderlay && poly.LinePattern == CadLinePattern.Solid)
+                            {
+                                pen = grayPen;
+                            }
+                            else
+                            {
+                                pen = new Pen(new SolidColorBrush(pc), 0.75);
+                                if (poly.LinePattern == CadLinePattern.Dashed) pen.DashStyle = new DashStyle(new[] { 6.0, 4.0 }, 0);
+                                else if (poly.LinePattern == CadLinePattern.DashDot) pen.DashStyle = new DashStyle(new[] { 7.0, 3.0, 1.5, 3.0 }, 0);
+                                else if (poly.LinePattern == CadLinePattern.Dotted) pen.DashStyle = new DashStyle(new[] { 1.5, 3.0 }, 0);
+                                pen.Freeze();
+                            }
+                            dc.DrawGeometry(null, pen, geo);
+                        }
                     }
-                    geo.Freeze();
-                    dc.DrawGeometry(null, pen, geo);
+                }
+
+                // ۳. رسم دایره‌ها (Circles)
+                for (int ci = 0; ci < _cad.Circles.Count; ci++)
+                {
+                    var circle = _cad.Circles[ci];
+                    if (!visibleLayers.Contains(circle.LayerName)) continue;
+                    if (circle.CenterX + circle.Radius < vMinX || circle.CenterX - circle.Radius > vMaxX ||
+                        circle.CenterY + circle.Radius < vMinY || circle.CenterY - circle.Radius > vMaxY) continue;
+                    double r = circle.Radius * scale;
+                    if (r < 0.6) continue;
+                    Color cc = ResolvePrintCadColor(circle.Color, circle.IsDefaultWhite);
+                    var cPen = _settings.GrayscaleDwgUnderlay ? grayPen : new Pen(new SolidColorBrush(cc), 0.75);
+                    if (!cPen.IsFrozen) cPen.Freeze();
+                    dc.DrawEllipse(null, cPen, W2S(circle.CenterX, circle.CenterY), r, r);
+                }
+
+                // ۴. رسم متون DWG (از جمله متراژ معابر مانند ST24:m، ST14:m، ST12:m با چرخش و ترازبندی دقیق)
+                double dpiScale = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+                var cadTypeface = new Typeface(new FontFamily("Vazirmatn, Tahoma"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+                for (int ti = 0; ti < _cad.Texts.Count; ti++)
+                {
+                    var txt = _cad.Texts[ti];
+                    if (!visibleLayers.Contains(txt.LayerName) || string.IsNullOrWhiteSpace(txt.CleanedText)) continue;
+                    double pxHeight = txt.Height * scale;
+                    if (pxHeight < 3.2) continue;
+                    if (txt.X < vMinX || txt.X > vMaxX || txt.Y < vMinY || txt.Y > vMaxY) continue;
+
+                    Point tp = W2S(txt.X, txt.Y);
+                    Color tc = ResolvePrintCadColor(txt.Color, txt.IsDefaultWhite);
+                    var ft = new FormattedText(
+                        txt.CleanedText,
+                        CultureInfo.CurrentCulture,
+                        FlowDirection.LeftToRight,
+                        cadTypeface,
+                        Math.Clamp(pxHeight, 5.5, 48.0),
+                        new SolidColorBrush(tc),
+                        dpiScale);
+
+                    double drawX = txt.HorizontalAlign switch
+                    {
+                        CadTextAlign.Right => tp.X - ft.Width,
+                        CadTextAlign.Center => tp.X - ft.Width * 0.5,
+                        _ => tp.X
+                    };
+
+                    if (Math.Abs(txt.RotationDegrees) > 0.5)
+                    {
+                        dc.PushTransform(new RotateTransform(-txt.RotationDegrees, tp.X, tp.Y));
+                        dc.DrawText(ft, new Point(drawX, tp.Y - ft.Height));
+                        dc.Pop();
+                    }
+                    else
+                    {
+                        dc.DrawText(ft, new Point(drawX, tp.Y - ft.Height));
+                    }
                 }
             }
 

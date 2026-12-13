@@ -314,11 +314,11 @@ public partial class PrintPreviewWindow : Window
                 _activeZone, _activeNorthern, _fallbackLat, _fallbackLon,
                 targetFeatures, _overlaps, _dimensions, _pins);
             if (printed)
-                MessageBox.Show("سند رسمی با موفقیت به چاپگر ارسال شد.", "چاپ موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+                AppDialog.Show("سند رسمی با موفقیت به چاپگر ارسال شد.", "چاپ موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در فرآیند چاپ:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در فرآیند چاپ:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -340,11 +340,11 @@ public partial class PrintPreviewWindow : Window
                 dlg.FileName, _cadModel, primaryPoints, primaryMetrics, _settings, _persianDigits,
                 _activeZone, _activeNorthern, _fallbackLat, _fallbackLon,
                 targetFeatures, _overlaps, _dimensions, _pins);
-            MessageBox.Show("تصویر باکیفیت 300 DPI با موفقیت ذخیره شد.", "ذخیره موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show("تصویر باکیفیت 300 DPI با موفقیت ذخیره شد.", "ذخیره موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در ذخیره تصویر:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در ذخیره تصویر:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -418,7 +418,7 @@ public partial class PrintPreviewWindow : Window
         var target = features.FirstOrDefault();
         if (target == null || target.Points.Count == 0)
         {
-            MessageBox.Show("محدوده‌ای با نقاط معتبر برای گزارش Word انتخاب نشده است.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("محدوده‌ای با نقاط معتبر برای گزارش Word انتخاب نشده است.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -431,11 +431,11 @@ public partial class PrintPreviewWindow : Window
         try
         {
             WordReportService.ExportOfficialWordReport(dlg.FileName, target, _settings, _settings.UseGroundArea, _persianDigits, _allFeatures, _cadModel);
-            MessageBox.Show("گزارش رسمی Word (.docx) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show("گزارش رسمی Word (.docx) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در ساخت فایل Word: {ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در ساخت فایل Word:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 }

@@ -27,9 +27,11 @@ public partial class AiAssistantWindow : Window
         _cadModel = cadModel;
         _settings = settings;
 
-        TxtApiStatus.Text = string.IsNullOrWhiteSpace(_settings.VisionApiKey)
-            ? "⚠️ کلید API هنوز وارد نشده است — از منوی «تنظیمات» کلید Google AI Studio خود را وارد کنید."
-            : $"✅ متصل به کلید Google AI Studio  |  محدوده فعال: {(_activeFeature?.DisplayTitleWithDate ?? "هیچ محدوده‌ای انتخاب نشده")}";
+        GeminiAiService.Configure(_settings);
+        bool isOllama = string.Equals(_settings.AiProvider, "Ollama", StringComparison.OrdinalIgnoreCase);
+        TxtApiStatus.Text = (!isOllama && string.IsNullOrWhiteSpace(_settings.VisionApiKey))
+            ? "⚠️ کلید API هنوز وارد نشده است — از منوی «تنظیمات» کلید {_settings.AiProvider} خود را وارد کنید."
+            : $"✅ متصل به کلید {_settings.AiProvider}  |  محدوده فعال: {(_activeFeature?.DisplayTitleWithDate ?? "هیچ محدوده‌ای انتخاب نشده")}";
     }
 
     private async void BtnAskCopilot_Click(object sender, RoutedEventArgs e)
@@ -42,7 +44,7 @@ public partial class AiAssistantWindow : Window
         try
         {
             string ctx = GeminiAiService.BuildProjectContextPrompt(_features, _activeFeature);
-            string prompt = $"شما دستیار تخصصی سیستم GIS و شهرسازی نگارستان کَد هستید. به فارسی دقیق، کوتاه و کاربردی پاسخ دهید.\n\nداده‌های پروژه:\n{ctx}\n\nسؤال کاربر:\n{q}";
+            string prompt = $"شما دستیار تخصصی سیستم GIS و شهرسازی نگارستان کد هستید. به فارسی دقیق، کوتاه و کاربردی پاسخ دهید.\n\nداده‌های پروژه:\n{ctx}\n\nسؤال کاربر:\n{q}";
             TxtCopilotOutput.Text = await GeminiAiService.GenerateTextAsync(_settings.VisionApiKey, prompt);
         }
         finally
@@ -55,7 +57,7 @@ public partial class AiAssistantWindow : Window
     {
         if (_activeFeature == null)
         {
-            MessageBox.Show(this, "لطفاً ابتدا یک محدوده را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show(this, "لطفاً ابتدا یک محدوده را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         string kind = (CmbReportKind.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "گزارش کارشناسی";
@@ -77,7 +79,7 @@ public partial class AiAssistantWindow : Window
     private void BtnCopyReport_Click(object sender, RoutedEventArgs e)
     {
         if (!string.IsNullOrWhiteSpace(TxtGeneratedReport.Text))
-            Clipboard.SetText(TxtGeneratedReport.Text);
+            AppDialog.TryCopyToClipboard(TxtGeneratedReport.Text);
     }
 
     private void BtnSaveReportToNotes_Click(object sender, RoutedEventArgs e)
@@ -85,7 +87,7 @@ public partial class AiAssistantWindow : Window
         if (_activeFeature == null || string.IsNullOrWhiteSpace(TxtGeneratedReport.Text)) return;
         _activeFeature.Notes = TxtGeneratedReport.Text.Trim();
         FeatureUpdated = true;
-        MessageBox.Show(this, "متن گزارش در توضیحات محدوده فعال ذخیره شد.", "ذخیره شد", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show(this, "متن گزارش در توضیحات محدوده فعال ذخیره شد.", "ذخیره شد", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void BtnPickOldSat_Click(object sender, RoutedEventArgs e)
@@ -104,7 +106,7 @@ public partial class AiAssistantWindow : Window
     {
         if (string.IsNullOrWhiteSpace(TxtOldSatPath.Text) || string.IsNullOrWhiteSpace(TxtNewSatPath.Text))
         {
-            MessageBox.Show(this, "هر دو تصویر قدیم و جدید را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, "هر دو تصویر قدیم و جدید را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         BtnCompareSatAi.IsEnabled = false;
@@ -154,6 +156,6 @@ public partial class AiAssistantWindow : Window
             Notes = TxtFieldPhotoResult.Text.Trim()
         });
         FeatureUpdated = true;
-        MessageBox.Show(this, "گزارش تحلیل عکس به تاریخچه بازدید ملک اضافه شد.", "ثبت شد", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show(this, "گزارش تحلیل عکس به تاریخچه بازدید ملک اضافه شد.", "ثبت شد", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }

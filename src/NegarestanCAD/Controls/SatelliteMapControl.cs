@@ -55,6 +55,9 @@ public class SatelliteMapControl : FrameworkElement
     public event Action<double, double>? PointClickedToAdd;
     public event Action? PointDragStarted;
     public event Action<int, double, double>? PointDragged;
+    public event Action<int>? PointSelected;
+    public event Action<double, double, int>? SmartContextMenuRequested;
+    public event Action<int, double, double>? EdgeMidpointInsertRequested;
     public event Action<string>? MeasurementUpdated;
     public event Action<double, double, double, double>? PlotWindowSelected;
     public bool IsPlotWindowMode { get; set; }
@@ -279,9 +282,21 @@ public class SatelliteMapControl : FrameworkElement
                 PointDragStarted?.Invoke();
                 _draggingPointIndex = hitIdx;
                 SelectedPointIndex = hitIdx;
+                PointSelected?.Invoke(hitIdx);
                 CaptureMouse();
                 Cursor = Cursors.SizeAll;
                 InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if (e.ChangedButton == MouseButton.Left && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
+        {
+            int edgeIdx = FindActiveFeatureEdgeAt(pos, 12.0, out WorldPoint proj);
+            if (edgeIdx >= 0)
+            {
+                EdgeMidpointInsertRequested?.Invoke(edgeIdx, proj.X, proj.Y);
                 e.Handled = true;
                 return;
             }
@@ -586,6 +601,38 @@ public class SatelliteMapControl : FrameworkElement
         base.OnMouseLeave(e);
         _hasMousePosition = false;
         InvalidateVisual();
+    }
+
+
+    private int FindActiveFeatureEdgeAt(Point screenPos, double thresholdPx, out WorldPoint projected)
+    {
+        projected = default;
+        var active = _features.FirstOrDefault(f => f.Id == _activeFeatureId);
+        if (active == null || active.IsLocked || active.Points.Count < 2) return -1;
+        int n = active.Points.Count;
+        int segs = active.IsClosedPolygon ? n : n - 1;
+        double bestDist = thresholdPx;
+        int bestIdx = -1;
+        for (int i = 0; i < segs; i++)
+        {
+            var a = GeoToScreen(active.Points[i].Latitude, active.Points[i].Longitude);
+            var b = GeoToScreen(active.Points[(i + 1) % n].Latitude, active.Points[(i + 1) % n].Longitude);
+            double dx = b.X - a.X, dy = b.Y - a.Y;
+            double lenSq = dx * dx + dy * dy;
+            if (lenSq < 16) continue;
+            double t = Math.Clamp(((screenPos.X - a.X) * dx + (screenPos.Y - a.Y) * dy) / lenSq, 0.08, 0.92);
+            double px = a.X + t * dx, py = a.Y + t * dy;
+            double d = Math.Sqrt((screenPos.X - px) * (screenPos.X - px) + (screenPos.Y - py) * (screenPos.Y - py));
+            if (d < bestDist)
+            {
+                bestDist = d;
+                bestIdx = i;
+                projected = new WorldPoint(
+                    active.Points[i].Easting + t * (active.Points[(i + 1) % n].Easting - active.Points[i].Easting),
+                    active.Points[i].Northing + t * (active.Points[(i + 1) % n].Northing - active.Points[i].Northing));
+            }
+        }
+        return bestIdx;
     }
 
     private int FindActiveFeaturePointAt(Point screenPos, double hitRadiusPx)
@@ -987,7 +1034,22 @@ public class SatelliteMapControl : FrameworkElement
 
             menu.PlacementTarget = this;
             menu.IsOpen = true;
+            return;
         }
+
+        var geo = ScreenToGeo(screenPos);
+        var utm = CoordinateConverter.LatLonToUtm(geo.Latitude, geo.Longitude, ActiveUtmZone);
+        int hitVert = -1;
+        var active = _features.FirstOrDefault(f => f.Id == _activeFeatureId);
+        if (active != null)
+        {
+            for (int i = 0; i < active.Points.Count; i++)
+            {
+                var sp = GeoToScreen(active.Points[i].Latitude, active.Points[i].Longitude);
+                if ((sp - screenPos).Length <= 11.0) { hitVert = i; break; }
+            }
+        }
+        SmartContextMenuRequested?.Invoke(utm.Easting, utm.Northing, hitVert);
     }
 
     private void RenderAllSurveyOverlays(DrawingContext dc, double w, double h)

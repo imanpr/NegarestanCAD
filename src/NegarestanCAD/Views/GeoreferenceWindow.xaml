@@ -1,7 +1,7 @@
 <Window x:Class="NegarestanCAD.Views.GeoreferenceWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="ژئورفرنس نقشه اسکن‌شده و عکس هوایی قدیمی — نگارستان کَد"
+        Title="ژئورفرنس نقشه اسکن‌شده و عکس هوایی قدیمی — نگارستان کد"
         Width="860" Height="640"
         WindowStartupLocation="CenterOwner"
         FlowDirection="RightToLeft"

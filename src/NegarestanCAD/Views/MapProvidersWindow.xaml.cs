@@ -79,7 +79,7 @@ public partial class MapProvidersWindow : Window
         string url = TxtCustomUrl.Text.Trim();
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url))
         {
-            MessageBox.Show("لطفاً نام لایه و آدرس URL (شامل {z}/{x}/{y}) را وارد کنید.", "اطلاعات ناقص", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("لطفاً نام لایه و آدرس URL (شامل {z}/{x}/{y}) را وارد کنید.", "اطلاعات ناقص", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (!int.TryParse(TxtCustomMaxZoom.Text.Trim(), out int mz)) mz = 20;
@@ -127,7 +127,7 @@ public partial class MapProvidersWindow : Window
 
         if (dis.Count >= 12)
         {
-            MessageBox.Show("حداقل یک منبع نقشه باید فعال بماند.", "هشدار", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("حداقل یک منبع نقشه باید فعال بماند.", "هشدار", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 

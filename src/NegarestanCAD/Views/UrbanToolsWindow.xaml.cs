@@ -98,12 +98,12 @@ public partial class UrbanToolsWindow : Window
     {
         if (CmbSetbackEdge.SelectedIndex < 0 || _activeFeature.Points.Count < 3)
         {
-            MessageBox.Show("محدوده فعال باید حداقل ۳ نقطه داشته باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("محدوده فعال باید حداقل ۳ نقطه داشته باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         if (!double.TryParse(PersianTextHelper.ToEnglishDigits(TxtSetbackMeters.Text.Trim()), NumberStyles.Float, CultureInfo.InvariantCulture, out double meters) || meters <= 0)
         {
-            MessageBox.Show("مقدار عقب‌نشینی باید عددی مثبت (به متر) باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("مقدار عقب‌نشینی باید عددی مثبت (به متر) باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -142,13 +142,13 @@ public partial class UrbanToolsWindow : Window
         var chosen = _mergeItems.Where(i => i.IsSelected).Select(i => i.Feature).ToList();
         if (chosen.Count < 2)
         {
-            MessageBox.Show("برای تجمیع حداقل ۲ محدوده را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("برای تجمیع حداقل ۲ محدوده را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         var mergedPts = GeometryAnalysisService.MergePolygons(chosen);
         if (mergedPts.Count < 3)
         {
-            MessageBox.Show("تجمیع هندسی امکان‌پذیر نبود.", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show("تجمیع هندسی امکان‌پذیر نبود.", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
         NewFeaturesToAdd.Add(CreateFeatureFromWorldPoints($"تجمیع ({chosen.Count} قطعه)", mergedPts, "#10B981"));
@@ -161,7 +161,7 @@ public partial class UrbanToolsWindow : Window
         var closed = _allFeatures.Where(f => f.IsClosedPolygon && f.Points.Count >= 3).ToList();
         if (CmbSubA.SelectedIndex < 0 || CmbSubB.SelectedIndex < 0 || CmbSubA.SelectedIndex == CmbSubB.SelectedIndex)
         {
-            MessageBox.Show("دو محدوده متفاوت را برای عملیات تفاضل انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("دو محدوده متفاوت را برای عملیات تفاضل انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         var fa = closed[CmbSubA.SelectedIndex];
@@ -169,7 +169,7 @@ public partial class UrbanToolsWindow : Window
         var diffPts = GeometryAnalysisService.SubtractPolygon(fa, fb);
         if (diffPts.Count < 3)
         {
-            MessageBox.Show("نتیجه کسر قطعه معتبر نیست.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("نتیجه کسر قطعه معتبر نیست.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         NewFeaturesToAdd.Add(CreateFeatureFromWorldPoints($"{fa.Name} منهای {fb.Name}", diffPts, "#F59E0B"));
@@ -182,7 +182,7 @@ public partial class UrbanToolsWindow : Window
         if (!double.TryParse(PersianTextHelper.ToEnglishDigits(TxtTravStartX.Text.Trim()), NumberStyles.Float, CultureInfo.InvariantCulture, out double sx) ||
             !double.TryParse(PersianTextHelper.ToEnglishDigits(TxtTravStartY.Text.Trim()), NumberStyles.Float, CultureInfo.InvariantCulture, out double sy))
         {
-            MessageBox.Show("مختصات X و Y نقطه شروع را به‌درستی وارد کنید.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("مختصات X و Y نقطه شروع را به‌درستی وارد کنید.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -201,7 +201,7 @@ public partial class UrbanToolsWindow : Window
 
         if (legs.Count < 2)
         {
-            MessageBox.Show("حداقل ۲ ضلع (طول و آزیموت) وارد کنید.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("حداقل ۲ ضلع (طول و آزیموت) وارد کنید.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -238,7 +238,7 @@ public partial class UrbanToolsWindow : Window
         _settings.DatumShift = ReadDatumFromUi();
         SettingsService.Save(_settings);
         DatumUpdated = true;
-        MessageBox.Show("تنظیمات تبدیل داتوم ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show("تنظیمات تبدیل داتوم ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void BtnApplyDatumForward_Click(object sender, RoutedEventArgs e) => ApplyDatumToActive(forward: true);
@@ -331,7 +331,7 @@ public partial class UrbanToolsWindow : Window
         _activeFeature.Notes = string.IsNullOrWhiteSpace(_activeFeature.Notes)
             ? summary
             : _activeFeature.Notes.Trim() + Environment.NewLine + summary;
-        MessageBox.Show(this, "محاسبه سطح اشغال و تراکم به توضیحات ملک اضافه شد.", "انجام شد", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show(this, "محاسبه سطح اشغال و تراکم به توضیحات ملک اضافه شد.", "انجام شد", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void BtnApplyChamfer_Click(object sender, RoutedEventArgs e)
@@ -339,14 +339,14 @@ public partial class UrbanToolsWindow : Window
         if (_activeFeature.Points.Count < 3 || CmbChamferCorner.SelectedIndex < 0) return;
         if (!double.TryParse(PersianTextHelper.ToEnglishDigits(TxtChamferMeters.Text), NumberStyles.Any, CultureInfo.InvariantCulture, out double m) || m <= 0.05)
         {
-            MessageBox.Show(this, "اندازه پَخ معتبر نیست.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, "اندازه پَخ معتبر نیست.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         var poly = _activeFeature.Points.Select(p => new WorldPoint(p.Easting, p.Northing)).ToList();
         var res = GeometryAnalysisService.ApplyCornerChamfer(poly, CmbChamferCorner.SelectedIndex, m);
         if (res == null)
         {
-            MessageBox.Show(this, "اندازه پَخ از طول اضلاع مجاور بزرگ‌تر است.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, "اندازه پَخ از طول اضلاع مجاور بزرگ‌تر است.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         ReplaceActiveFeaturePoints = res.ResultingPolygon;
@@ -361,7 +361,7 @@ public partial class UrbanToolsWindow : Window
         if (_activeFeature.Points.Count < 3) return;
         if (!int.TryParse(PersianTextHelper.ToEnglishDigits(TxtSubdivideCount.Text), NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) || count < 2)
         {
-            MessageBox.Show(this, "تعداد قطعات باید حداقل ۲ باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, "تعداد قطعات باید حداقل ۲ باشد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         double.TryParse(PersianTextHelper.ToEnglishDigits(TxtSubdivideRoadWidth.Text), NumberStyles.Any, CultureInfo.InvariantCulture, out double roadW);
@@ -370,7 +370,7 @@ public partial class UrbanToolsWindow : Window
         var res = GeometryAnalysisService.SubdividePolygonIntoLots(poly, count, roadW, horiz);
         if (res == null)
         {
-            MessageBox.Show(this, "امکان تفکیک با این عرض گذر و تعداد قطعه وجود ندارد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, "امکان تفکیک با این عرض گذر و تعداد قطعه وجود ندارد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         int idx = 1;
@@ -404,6 +404,6 @@ public partial class UrbanToolsWindow : Window
         _activeFeature.IsProtectedZone = ChkIsProtectedZone.IsChecked == true;
         if (double.TryParse(PersianTextHelper.ToEnglishDigits(TxtProtectedRadius.Text), NumberStyles.Any, CultureInfo.InvariantCulture, out double r))
             _activeFeature.ProtectedBufferMeters = Math.Max(0, r);
-        MessageBox.Show(this, "وضعیت حریم قانونی محدوده فعال ذخیره شد.", "ذخیره شد", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show(this, "وضعیت حریم قانونی محدوده فعال ذخیره شد.", "ذخیره شد", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }

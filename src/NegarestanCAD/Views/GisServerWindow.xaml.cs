@@ -55,7 +55,7 @@ public partial class GisServerWindow : Window
         string url = TxtSrvUrl.Text.Trim();
         if (string.IsNullOrWhiteSpace(url))
         {
-            MessageBox.Show("لطفاً آدرس سرویس (URL) را وارد کنید.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("لطفاً آدرس سرویس (URL) را وارد کنید.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         var type = CmbSrvType.SelectedIndex switch
@@ -91,7 +91,7 @@ public partial class GisServerWindow : Window
     {
         if (LstServers.SelectedItem is not GisServerConnection conn)
         {
-            MessageBox.Show("یک سرور WMS از لیست انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show("یک سرور WMS از لیست انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         try
@@ -102,7 +102,7 @@ public partial class GisServerWindow : Window
             if (bmp == null)
             {
                 TxtStatus.Text = "پاسخ تصویری معتبری از سرور WMS دریافت نشد.";
-                MessageBox.Show("تصویر معتبری از سرور WMS دریافت نشد. آدرس، نام لایه و دسترسی شبکه را بررسی کنید.", "خطای WMS", MessageBoxButton.OK, MessageBoxImage.Warning);
+                AppDialog.Show("تصویر معتبری از سرور WMS دریافت نشد. آدرس، نام لایه و دسترسی شبکه را بررسی کنید.", "خطای WMS", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             LoadedWmsOverlay = bmp;
@@ -114,7 +114,7 @@ public partial class GisServerWindow : Window
         catch (Exception ex)
         {
             TxtStatus.Text = ex.Message;
-            MessageBox.Show($"خطا در اتصال WMS:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در اتصال WMS:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -122,7 +122,7 @@ public partial class GisServerWindow : Window
     {
         if (LstServers.SelectedItem is not GisServerConnection conn)
         {
-            MessageBox.Show("یک سرور WFS یا ArcGIS REST از لیست انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show("یک سرور WFS یا ArcGIS REST از لیست انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         try
@@ -132,7 +132,7 @@ public partial class GisServerWindow : Window
             if (features.Count == 0)
             {
                 TxtStatus.Text = "عوارضی در محدوده فعلی نقشه یافت نشد.";
-                MessageBox.Show("هیچ عارضه‌ای از سرور در محدوده دید فعلی برنگشت.", "اطلاع", MessageBoxButton.OK, MessageBoxImage.Information);
+                AppDialog.Show("هیچ عارضه‌ای از سرور در محدوده دید فعلی برنگشت.", "اطلاع", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             FetchedVectorFeatures = features;
@@ -142,7 +142,7 @@ public partial class GisServerWindow : Window
         catch (Exception ex)
         {
             TxtStatus.Text = ex.Message;
-            MessageBox.Show($"خطا در دریافت عوارض برداری:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در دریافت عوارض برداری:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -173,7 +173,7 @@ public partial class GisServerWindow : Window
         string path = TxtSharedDbPath.Text.Trim();
         if (string.IsNullOrWhiteSpace(path))
         {
-            MessageBox.Show("ابتدا مسیر فایل پایگاه داده مشترک (.ngdb) را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("ابتدا مسیر فایل پایگاه داده مشترک (.ngdb) را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         try
@@ -181,14 +181,14 @@ public partial class GisServerWindow : Window
             SaveConnectionsBack();
             var (merged, added, pushed) = GisServerService.SyncSharedDatabase(path, _currentFeatures);
             SyncedTeamFeatures = merged;
-            MessageBox.Show($"همگام‌سازی با موفقیت انجام شد.\n• دریافت از سرور تیمی: {added} محدوده جدید\n• ارسال به سرور تیمی: {pushed} محدوده جدید\n• مجموع کل: {merged.Count} محدوده",
+            AppDialog.Show($"همگام‌سازی با موفقیت انجام شد.\n• دریافت از سرور تیمی: {added} محدوده جدید\n• ارسال به سرور تیمی: {pushed} محدوده جدید\n• مجموع کل: {merged.Count} محدوده",
                 "همگام‌سازی تیمی", MessageBoxButton.OK, MessageBoxImage.Information);
             DialogResult = true;
             Close();
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در همگام‌سازی:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در همگام‌سازی:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -204,11 +204,11 @@ public partial class GisServerWindow : Window
         {
             string tbl = string.IsNullOrWhiteSpace(TxtPostGisTable.Text) ? "negarestan_parcels" : TxtPostGisTable.Text.Trim();
             GisServerService.ExportPostGisSql(dlg.FileName, _currentFeatures, tbl, _settings.UseGroundMeasurements);
-            MessageBox.Show("فایل اسکریپت PostGIS با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show("فایل اسکریپت PostGIS با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در تولید اسکریپت SQL:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در تولید اسکریپت SQL:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 }

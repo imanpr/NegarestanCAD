@@ -3,7 +3,7 @@ using NegarestanCAD.Models;
 namespace NegarestanCAD.Plugins;
 
 /// <summary>
-/// بستر ارتباطی میان افزونه‌های خارجی (Plugins) و پروژه فعال نگارستان کَد
+/// بستر ارتباطی میان افزونه‌های خارجی (Plugins) و پروژه فعال نگارستان کد
 /// </summary>
 public interface IPluginHostContext
 {
@@ -17,7 +17,7 @@ public interface IPluginHostContext
 }
 
 /// <summary>
-/// قرارداد استاندارد توسعه افزونه (Plugin) برای نگارستان کَد:
+/// قرارداد استاندارد توسعه افزونه (Plugin) برای نگارستان کد:
 /// کافیست هر DLL شامل کلاسی با پیاده‌سازی این رابط در پوشه Plugins کنار فایل اجرایی قرار گیرد.
 /// </summary>
 public interface INegarestanPlugin

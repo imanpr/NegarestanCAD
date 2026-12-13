@@ -96,7 +96,7 @@ public partial class BatchPrintWindow : Window
         var selected = _rows.Where(r => r.IsSelected).Select(r => r.Feature).ToList();
         if (selected.Count == 0)
         {
-            MessageBox.Show("حداقل یک ملک را برای چاپ گروهی انتخاب کنید.", "انتخاب نشده", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("حداقل یک ملک را برای چاپ گروهی انتخاب کنید.", "انتخاب نشده", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         _baseSettings.ShowQrCode = ChkBatchQr.IsChecked == true;
@@ -109,11 +109,11 @@ public partial class BatchPrintWindow : Window
                 _cadModel, selected, _baseSettings, _persianDigits,
                 _zone, _northern, _fallbackLat, _fallbackLon, _dimensions, _pins);
             if (ok)
-                MessageBox.Show($"سند رسمی {selected.Count} ملک با موفقیت به چاپگر/PDF ارسال شد.", "چاپ گروهی", MessageBoxButton.OK, MessageBoxImage.Information);
+                AppDialog.Show($"سند رسمی {selected.Count} ملک با موفقیت به چاپگر/PDF ارسال شد.", "چاپ گروهی", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در چاپ گروهی:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در چاپ گروهی:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -122,7 +122,7 @@ public partial class BatchPrintWindow : Window
         var selected = _rows.Where(r => r.IsSelected).Select(r => r.Feature).ToList();
         if (selected.Count == 0)
         {
-            MessageBox.Show("حداقل یک ملک را انتخاب کنید.", "انتخاب نشده", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("حداقل یک ملک را انتخاب کنید.", "انتخاب نشده", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         var dlg = new OpenFolderDialog { Title = "انتخاب پوشه ذخیره برگه‌های PNG (300 DPI)" };
@@ -137,11 +137,11 @@ public partial class BatchPrintWindow : Window
             int count = OfficialPrintService.ExportBatchToPngFolder(
                 dlg.FolderName, _cadModel, selected, _baseSettings, _persianDigits,
                 _zone, _northern, _fallbackLat, _fallbackLon, _dimensions, _pins);
-            MessageBox.Show($"تعداد {count} برگه رسمی با کیفیت 300 DPI در پوشه زیر ذخیره شد:\n{dlg.FolderName}", "خروجی گروهی PNG", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show($"تعداد {count} برگه رسمی با کیفیت 300 DPI در پوشه زیر ذخیره شد:\n{dlg.FolderName}", "خروجی گروهی PNG", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در خروجی گروهی PNG:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در خروجی گروهی PNG:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 }

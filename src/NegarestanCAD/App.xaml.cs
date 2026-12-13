@@ -61,7 +61,7 @@ public partial class App : Application
         {
             MessageBox.Show(
                 $"خطای غیرمنتظره رخ داد:\n{args.Exception.Message}",
-                "نگارستان کَد - خطا",
+                "نگارستان کد - خطا",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error,
                 MessageBoxResult.OK,

@@ -211,7 +211,7 @@ public static class GisServerService
     public static void ExportPostGisSql(string sqlPath, IReadOnlyList<SurveyFeature> features, string tableName = "negarestan_parcels", bool useGround = true)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("-- اسکریپت استاندارد PostGIS تولیدشده توسط نگارستان کَد v1.7.0 (شهرداری بریس)");
+        sb.AppendLine("-- اسکریپت استاندارد PostGIS تولیدشده توسط نگارستان کد v1.7.0 (شهرداری بریس)");
         sb.AppendLine($"CREATE TABLE IF NOT EXISTS {tableName} (");
         sb.AppendLine("    id VARCHAR(64) PRIMARY KEY,");
         sb.AppendLine("    name TEXT,");

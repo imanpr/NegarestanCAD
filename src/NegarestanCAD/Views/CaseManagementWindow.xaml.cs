@@ -106,7 +106,7 @@ public partial class CaseManagementWindow : Window
         if (double.TryParse(PersianTextHelper.ToEnglishDigits(TxtViolationMult.Text), NumberStyles.Any, CultureInfo.InvariantCulture, out double vm))
             _settings.MunicipalFees.ViolationMultiplier = vm;
         SettingsService.Save(_settings);
-        MessageBox.Show(this, "ضرایب پیش‌فرض عوارض ذخیره شد.", "ذخیره شد", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show(this, "ضرایب پیش‌فرض عوارض ذخیره شد.", "ذخیره شد", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void BtnAppendFeeToNotes_Click(object sender, RoutedEventArgs e)
@@ -114,6 +114,6 @@ public partial class CaseManagementWindow : Window
         string line = TxtFeeSummary.Text.Replace("\n", " | ");
         _feature.Notes = string.IsNullOrWhiteSpace(_feature.Notes) ? line : _feature.Notes.Trim() + Environment.NewLine + line;
         Changed = true;
-        MessageBox.Show(this, "برآورد عوارض به توضیحات ملک اضافه شد.", "انجام شد", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show(this, "برآورد عوارض به توضیحات ملک اضافه شد.", "انجام شد", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }

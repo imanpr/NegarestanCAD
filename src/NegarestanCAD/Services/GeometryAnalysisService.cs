@@ -1023,6 +1023,10 @@ public static class GeometryAnalysisService
         public double StreetDeductionSqMeters { get; set; }
         public double NetClearAreaSqMeters { get; set; }
         public bool HasDwgStreetLineCrossing { get; set; }
+        public double NorthEdgeLengthMeters { get; set; }
+        public double SouthEdgeLengthMeters { get; set; }
+        public double EastEdgeLengthMeters { get; set; }
+        public double WestEdgeLengthMeters { get; set; }
 
         public List<string> OverlapWarnings { get; set; } = new();
         public bool HasAnyDetectedInfo =>
@@ -1167,6 +1171,27 @@ public static class GeometryAnalysisService
             }
         }
 
+        // محاسبه طول اضلاع در چهار جهت اصلی (شمال، جنوب، شرق، غرب)
+        if (target.Metrics?.Edges != null && target.Metrics.Edges.Count > 0)
+        {
+            foreach (var edge in target.Metrics.Edges)
+            {
+                double edx = edge.MidX - cx;
+                double edy = edge.MidY - cy;
+                double elen = edge.GroundLengthMeters > 0 ? edge.GroundLengthMeters : edge.PlanarLengthMeters;
+                if (Math.Abs(edy) >= Math.Abs(edx))
+                {
+                    if (edy >= 0) result.NorthEdgeLengthMeters += elen;
+                    else result.SouthEdgeLengthMeters += elen;
+                }
+                else
+                {
+                    if (edx >= 0) result.EastEdgeLengthMeters += elen;
+                    else result.WestEdgeLengthMeters += elen;
+                }
+            }
+        }
+
         var pzWarnings = CheckProtectedZoneCollisions(target, allFeatures);
         result.OverlapWarnings.AddRange(pzWarnings);
         return result;
@@ -1198,20 +1223,21 @@ public static class GeometryAnalysisService
         {
             lines.Add($"وضعیت قرارگیری در مسیر معبر: تداخلی با مسیر تعریض و اصلاحی معبر ثبت نشده و کل مساحت {a.GrossAreaSqMeters:N2} مترمربع بلامانع می‌باشد.");
         }
+        string LenTag(double len) => len > 0.05 ? $" (به طول {len:N2} متر)" : string.Empty;
         var access = new List<string>();
-        if (!string.IsNullOrWhiteSpace(a.NorthStreet)) access.Add($"شمالاً: {a.NorthStreet}");
-        if (!string.IsNullOrWhiteSpace(a.SouthStreet)) access.Add($"جنوباً: {a.SouthStreet}");
-        if (!string.IsNullOrWhiteSpace(a.EastStreet)) access.Add($"شرقاً: {a.EastStreet}");
-        if (!string.IsNullOrWhiteSpace(a.WestStreet)) access.Add($"غرباً: {a.WestStreet}");
+        if (!string.IsNullOrWhiteSpace(a.NorthStreet)) access.Add($"شمالاً: {a.NorthStreet}{LenTag(a.NorthEdgeLengthMeters)}");
+        if (!string.IsNullOrWhiteSpace(a.SouthStreet)) access.Add($"جنوباً: {a.SouthStreet}{LenTag(a.SouthEdgeLengthMeters)}");
+        if (!string.IsNullOrWhiteSpace(a.EastStreet)) access.Add($"شرقاً: {a.EastStreet}{LenTag(a.EastEdgeLengthMeters)}");
+        if (!string.IsNullOrWhiteSpace(a.WestStreet)) access.Add($"غرباً: {a.WestStreet}{LenTag(a.WestEdgeLengthMeters)}");
 
         if (access.Count > 0)
             lines.Add("وضعیت دسترسی به معابر: این ملک دارای دسترسی از " + string.Join("، ", access) + " است.");
 
         var adj = new List<string>();
-        if (!string.IsNullOrWhiteSpace(a.NorthNeighbor)) adj.Add($"شمالاً به {a.NorthNeighbor}");
-        if (!string.IsNullOrWhiteSpace(a.SouthNeighbor)) adj.Add($"جنوباً به {a.SouthNeighbor}");
-        if (!string.IsNullOrWhiteSpace(a.EastNeighbor)) adj.Add($"شرقاً به {a.EastNeighbor}");
-        if (!string.IsNullOrWhiteSpace(a.WestNeighbor)) adj.Add($"غرباً به {a.WestNeighbor}");
+        if (!string.IsNullOrWhiteSpace(a.NorthNeighbor)) adj.Add($"شمالاً به {a.NorthNeighbor}{LenTag(a.NorthEdgeLengthMeters)}");
+        if (!string.IsNullOrWhiteSpace(a.SouthNeighbor)) adj.Add($"جنوباً به {a.SouthNeighbor}{LenTag(a.SouthEdgeLengthMeters)}");
+        if (!string.IsNullOrWhiteSpace(a.EastNeighbor)) adj.Add($"شرقاً به {a.EastNeighbor}{LenTag(a.EastEdgeLengthMeters)}");
+        if (!string.IsNullOrWhiteSpace(a.WestNeighbor)) adj.Add($"غرباً به {a.WestNeighbor}{LenTag(a.WestEdgeLengthMeters)}");
 
         if (adj.Count > 0)
             lines.Add("حدود اربعه مجاور: " + string.Join("، ", adj) + ".");
@@ -1391,4 +1417,154 @@ public static class GeometryAnalysisService
     }
 
     #endregion
+
+    #region کنترل کیفیت و خطایابی هندسی نقاط UTM (Geometry QA Check)
+
+    public class GeometryQaReport
+    {
+        public List<string> Issues { get; set; } = new();
+        public bool HasSwappedXY { get; set; }
+        public bool HasDuplicates { get; set; }
+        public bool HasSelfIntersection { get; set; }
+        public bool IsOutsideCadBounds { get; set; }
+        public bool HasAnyIssue => Issues.Count > 0;
+    }
+
+    public static GeometryQaReport CheckGeometryQuality(SurveyFeature feature, CadRenderModel? cadModel)
+    {
+        var rep = new GeometryQaReport();
+        if (feature.Points.Count == 0) return rep;
+
+        // ۱. تشخیص جابه‌جایی احتمالی X (Easting) و Y (Northing) در محدوده ایران
+        int swappedCount = feature.Points.Count(p => p.Easting > 2_000_000 && p.Northing < 1_000_000);
+        if (swappedCount > 0)
+        {
+            rep.HasSwappedXY = true;
+            rep.Issues.Add($"احتمال جابه‌جا وارد شدن X و Y در {swappedCount} نقطه (در ایران مقدار Y شمالی معمولاً ۷ رقمی و بزرگ‌تر از ۲٬۵۰۰٬۰۰۰ است).");
+        }
+
+        // ۲. نقاط تکراری یا بسیار نزدیک (کمتر از ۵ سانتی‌متر)
+        int dupCount = 0;
+        for (int i = 0; i < feature.Points.Count; i++)
+        {
+            for (int j = i + 1; j < feature.Points.Count; j++)
+            {
+                double dx = feature.Points[i].Easting - feature.Points[j].Easting;
+                double dy = feature.Points[i].Northing - feature.Points[j].Northing;
+                if (Math.Sqrt(dx * dx + dy * dy) < 0.05) dupCount++;
+            }
+        }
+        if (dupCount > 0)
+        {
+            rep.HasDuplicates = true;
+            rep.Issues.Add($"وجود {dupCount} جفت نقطه تکراری یا با فاصله کمتر از ۵ سانتی‌متر.");
+        }
+
+        // ۳. خودتقاطعی (پروانه‌ای شدن اضلاع چندضلعی)
+        if (feature.IsClosedPolygon && feature.Points.Count >= 4)
+        {
+            int n = feature.Points.Count;
+            bool crosses = false;
+            for (int i = 0; i < n && !crosses; i++)
+            {
+                var a1 = new WorldPoint(feature.Points[i].Easting, feature.Points[i].Northing);
+                var a2 = new WorldPoint(feature.Points[(i + 1) % n].Easting, feature.Points[(i + 1) % n].Northing);
+                for (int j = i + 2; j < n; j++)
+                {
+                    if (i == 0 && j == n - 1) continue;
+                    var b1 = new WorldPoint(feature.Points[j].Easting, feature.Points[j].Northing);
+                    var b2 = new WorldPoint(feature.Points[(j + 1) % n].Easting, feature.Points[(j + 1) % n].Northing);
+                    if (SegmentsProperlyIntersect(a1, a2, b1, b2))
+                    {
+                        crosses = true;
+                        break;
+                    }
+                }
+            }
+            if (crosses)
+            {
+                rep.HasSelfIntersection = true;
+                rep.Issues.Add("اضلاع محدوده یکدیگر را قطع کرده‌اند (پروانه‌ای شدن چندضلعی به دلیل ترتیب اشتباه نقاط).");
+            }
+        }
+
+        // ۴. خروج از محدوده نقشه DWG بارگذاری‌شده
+        if (cadModel != null && (cadModel.MaxX > cadModel.MinX && cadModel.MaxY > cadModel.MinY))
+        {
+            double pad = 5000.0;
+            int outside = feature.Points.Count(p =>
+                p.Easting < cadModel.MinX - pad || p.Easting > cadModel.MaxX + pad ||
+                p.Northing < cadModel.MinY - pad || p.Northing > cadModel.MaxY + pad);
+            if (outside > 0)
+            {
+                rep.IsOutsideCadBounds = true;
+                rep.Issues.Add($"{outside} نقطه بیش از ۵ کیلومتر خارج از محدوده نقشه DWG فعلی قرار دارد (زون UTM یا مختصات را بررسی کنید).");
+            }
+        }
+
+        return rep;
+    }
+
+    public static bool AutoFixGeometry(SurveyFeature feature)
+    {
+        bool changed = false;
+        // ۱. اصلاح جابه‌جایی X و Y
+        foreach (var p in feature.Points)
+        {
+            if (p.Easting > 2_000_000 && p.Northing < 1_000_000)
+            {
+                (p.Easting, p.Northing) = (p.Northing, p.Easting);
+                var geo = CoordinateConverter.UtmToLatLon(p.Easting, p.Northing, p.UtmZone, p.IsNorthernHemisphere);
+                p.Latitude = geo.Latitude; p.Longitude = geo.Longitude;
+                changed = true;
+            }
+        }
+
+        // ۲. حذف نقاط تکراری
+        for (int i = feature.Points.Count - 1; i >= 1; i--)
+        {
+            bool isDup = false;
+            for (int j = 0; j < i; j++)
+            {
+                double dx = feature.Points[i].Easting - feature.Points[j].Easting;
+                double dy = feature.Points[i].Northing - feature.Points[j].Northing;
+                if (Math.Sqrt(dx * dx + dy * dy) < 0.05) { isDup = true; break; }
+            }
+            if (isDup) { feature.Points.RemoveAt(i); changed = true; }
+        }
+
+        // ۳. مرتب‌سازی ساعتگرد نقاط حول مرکز ثقل جهت رفع خودتقاطعی
+        if (feature.IsClosedPolygon && feature.Points.Count >= 4)
+        {
+            double cx = feature.Points.Average(p => p.Easting);
+            double cy = feature.Points.Average(p => p.Northing);
+            var sorted = feature.Points
+                .OrderByDescending(p => Math.Atan2(p.Northing - cy, p.Easting - cx))
+                .ToList();
+            feature.Points.Clear();
+            foreach (var sp in sorted) feature.Points.Add(sp);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            GeometryCalculator.ReindexAndRelabel(feature.Points);
+            feature.Metrics = GeometryCalculator.CalculateMetrics(feature.Points, feature.IsClosedPolygon);
+            feature.UpdateBounds();
+        }
+        return changed;
+    }
+
+    private static bool SegmentsProperlyIntersect(WorldPoint a, WorldPoint b, WorldPoint c, WorldPoint d)
+    {
+        double o1 = Cross(a, b, c), o2 = Cross(a, b, d);
+        double o3 = Cross(c, d, a), o4 = Cross(c, d, b);
+        return (o1 * o2 < -1e-6) && (o3 * o4 < -1e-6);
+    }
+
+    private static double Cross(WorldPoint a, WorldPoint b, WorldPoint c)
+        => (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+
+    #endregion
+
 }

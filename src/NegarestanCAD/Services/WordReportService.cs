@@ -206,6 +206,20 @@ public static class WordReportService
 
         // ۵. تحلیل وضعیت ملک و دسترسی به معابر (یا باکس خالی رسمی در صورت نبود اطلاعات)
         body.Add(MakeSectionHeader("۴. تحلیل فنی ملک، وضعیت معبر/اصلاحی و توضیحات"));
+        if (feature.ReformAreaSqMeters > 0.01)
+        {
+            double grossAreaW = settings.UseGroundArea ? feature.Metrics.GroundAreaSqMeters : feature.Metrics.PlanarAreaSqMeters;
+            double dedAreaW = Math.Min(grossAreaW, feature.ReformAreaSqMeters);
+            double netAreaW = Math.Max(0, grossAreaW - dedAreaW);
+            double dedPctW = grossAreaW > 0.01 ? (dedAreaW / grossAreaW) * 100.0 : 0.0;
+            body.Add(MakeTable(
+                new[] { "مساحت وضع موجود", "کسری اصلاحی معبر", "درصد کسری", "مساحت خالص بلامانع" },
+                new List<string[]>
+                {
+                    new[] { Fmt($"{grossAreaW:N2} مترمربع"), Fmt($"{dedAreaW:N2} مترمربع"), Fmt($"{dedPctW:N1}٪"), Fmt($"{netAreaW:N2} مترمربع") }
+                },
+                compact: true));
+        }
         var analysis = GeometryAnalysisService.AnalyzeParcelContext(
             feature,
             allFeatures ?? Array.Empty<SurveyFeature>(),
@@ -467,7 +481,7 @@ public static class WordReportService
                                         new XElement(A + "prstGeom", new XAttribute("prst", "rect"), new XElement(A + "avLst"))))))))));
     }
 
-    private static XElement MakeTable(string[]? headers, List<string[]> rows, bool compact)
+    private static XElement MakeTable(string[]? headers, List<string[]> rows, bool compact = false)
     {
         var tbl = new XElement(W + "tbl",
             new XElement(W + "tblPr",
@@ -543,4 +557,237 @@ public static class WordReportService
         using var sw = new StreamWriter(entry.Open(), new UTF8Encoding(false));
         sw.Write(content);
     }
+
+    /// <summary>
+    /// صدور فرم رسمی «دستور تهیه نقشه (دستور نقشه)» در قالب Word (.docx) راست‌به‌چپ
+    /// </summary>
+    public static void ExportDastoorNaghsheDocx(
+        string filePath,
+        SurveyFeature feature,
+        PrintSettings settings, bool persianDigits,
+        CadRenderModel? cadModel,
+        IReadOnlyList<SurveyFeature>? allFeatures = null)
+    {
+        bool persian = persianDigits;
+        string Fmt(string s) => persian ? PersianTextHelper.ToPersianDigits(s) : s;
+        string org = string.IsNullOrWhiteSpace(settings.EngineerOrCompany) ? "شهرداری بریس — واحد شهرسازی و معماری" : settings.EngineerOrCompany;
+        string dateStr = PersianTextHelper.GetTodayShamsi(persian);
+
+        var analysis = GeometryAnalysisService.AnalyzeParcelContext(feature, allFeatures ?? Array.Empty<SurveyFeature>(), cadModel);
+        double gross = settings.UseGroundArea ? feature.Metrics.GroundAreaSqMeters : feature.Metrics.PlanarAreaSqMeters;
+        double ded = Math.Min(gross, feature.ReformAreaSqMeters);
+        double net = Math.Max(0, gross - ded);
+        double occPct = feature.AllowedOccupancyPercent > 0 ? feature.AllowedOccupancyPercent : 60.0;
+        int floors = feature.AllowedFloors > 0 ? feature.AllowedFloors : 2;
+        double maxFootprint = net * occPct / 100.0;
+        double maxBuilt = maxFootprint * floors;
+
+        var body = new XElement(W + "body");
+        body.Add(MakeParagraph(Fmt(org), true, 28, "1E3A5F", "center", 40));
+        body.Add(MakeParagraph("برگه رسمی دستور تهیه نقشه (دستور نقشه ساختمانی)", true, 26, "0F172A", "center", 60));
+        body.Add(MakeParagraph(Fmt($"تاریخ صدور: {dateStr}   |   شماره پرونده: {(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "................" : feature.ParcelNumber)}"), false, 20, "475569", "center", 120));
+
+        body.Add(MakeSectionHeader("۱. مشخصات مالک و ملک"));
+        body.Add(MakeTable(null, new List<string[]>
+        {
+            new[] { "نام مالک / متقاضی:", Fmt(feature.EffectiveOwnerName), "پلاک ثبتی / قطعه:", Fmt(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "—" : feature.ParcelNumber) },
+            new[] { "کد نوسازی / محله:", Fmt(string.IsNullOrWhiteSpace(feature.GroupName) ? "—" : feature.GroupName), "کاربری مصوب طرح:", Fmt(string.IsNullOrWhiteSpace(feature.LandUse) ? "مسکونی" : feature.LandUse) },
+            new[] { "نشانی ملک:", Fmt(string.IsNullOrWhiteSpace(feature.Address) ? "—" : feature.Address), "وضعیت سند / مالکیت:", "☐ سند رسمی  ☐ مستثنیات/شورا  ☐ بنیاد مسکن" }
+        }, compact: true));
+
+        body.Add(MakeSectionHeader("۲. مساحت‌ها، اصلاحی معبر و ضوابط تراکم مجاز"));
+        body.Add(MakeTable(
+            new[] { "مساحت وضع موجود", "کسری اصلاحی معبر", "مساحت خالص بلامانع", "سطح اشغال مجاز", "تعداد طبقات مجاز", "حداکثر زیربنای کل" },
+            new List<string[]>
+            {
+                new[] { Fmt($"{gross:N2} م²"), Fmt($"{ded:N2} م²"), Fmt($"{net:N2} م²"), Fmt($"{occPct:0.#}٪ ({maxFootprint:N1} م²)"), Fmt($"{floors} طبقه"), Fmt($"{maxBuilt:N1} م²") }
+            }, compact: true));
+
+        body.Add(MakeSectionHeader("۳. وضعیت معابر، حدود اربعه و تحلیل فنی"));
+        string autoDesc = GeometryAnalysisService.BuildAutoParcelDescription(analysis, persian);
+        if (!string.IsNullOrWhiteSpace(autoDesc))
+        {
+            foreach (var line in autoDesc.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+                body.Add(MakeParagraph(line, false, 20, "0F172A", "right", 40));
+        }
+        if (!string.IsNullOrWhiteSpace(feature.Notes))
+            body.Add(MakeParagraph(Fmt($"توضیحات تکمیلی: {feature.Notes}"), false, 20, "334155", "right", 60));
+
+        body.Add(MakeSectionHeader("۴. ضوابط اجرایی و امضاهای رسمی"));
+        body.Add(MakeParagraph("• رعایت کامل مقررات ملی ساختمان، ضوابط طرح تفصیلی/هادی، تأمین پارکینگ و نورگیر الزامی است.", false, 19, "334155", "right", 40));
+        body.Add(MakeParagraph("• این دستور نقشه صرفاً جهت تهیه نقشه‌های معماری و سازه بوده و مجوز شروع عملیات ساختمانی محسوب نمی‌شود.", false, 19, "334155", "right", 100));
+        body.Add(MakeTable(
+            new[] { "کارشناس شهرسازی / نقشه‌بردار", "مسئول واحد شهرسازی", "شهردار" },
+            new List<string[]> { new[] { "\n\nامضا و مهر", "\n\nامضا و مهر", "\n\nامضا و مهر" } },
+            compact: false));
+
+        SaveSimpleDocx(filePath, body);
+    }
+
+    /// <summary>
+    /// صدور فرم رسمی «گزارش بازدید کارشناس و بر و کف» در قالب Word (.docx) راست‌به‌چپ
+    /// </summary>
+    public static void ExportInspectionFormDocx(
+        string filePath,
+        SurveyFeature feature,
+        PrintSettings settings, bool persianDigits,
+        CadRenderModel? cadModel,
+        IReadOnlyList<SurveyFeature>? allFeatures = null)
+    {
+        bool persian = persianDigits;
+        string Fmt(string s) => persian ? PersianTextHelper.ToPersianDigits(s) : s;
+        string org = string.IsNullOrWhiteSpace(settings.EngineerOrCompany) ? "شهرداری بریس — واحد شهرسازی و کنترل ساختمان" : settings.EngineerOrCompany;
+        string dateStr = PersianTextHelper.GetTodayShamsi(persian);
+
+        var analysis = GeometryAnalysisService.AnalyzeParcelContext(feature, allFeatures ?? Array.Empty<SurveyFeature>(), cadModel);
+        double gross = settings.UseGroundArea ? feature.Metrics.GroundAreaSqMeters : feature.Metrics.PlanarAreaSqMeters;
+        double perim = settings.UseGroundArea ? feature.Metrics.GroundPerimeterMeters : feature.Metrics.PlanarPerimeterMeters;
+        double ded = Math.Min(gross, feature.ReformAreaSqMeters);
+        double net = Math.Max(0, gross - ded);
+
+        var body = new XElement(W + "body");
+        body.Add(MakeParagraph(Fmt(org), true, 28, "1E3A5F", "center", 40));
+        body.Add(MakeParagraph("فرم گزارش بازدید کارشناس، وضع موجود و کنترل بر و کف", true, 26, "0F172A", "center", 60));
+        body.Add(MakeParagraph(Fmt($"تاریخ بازدید: {dateStr}   |   شماره پرونده: {(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "................" : feature.ParcelNumber)}"), false, 20, "475569", "center", 120));
+
+        body.Add(MakeSectionHeader("۱. اطلاعات مالک و مشخصات برداشت UTM"));
+        body.Add(MakeTable(null, new List<string[]>
+        {
+            new[] { "مالک / متصرف:", Fmt(feature.EffectiveOwnerName), "شماره تماس:", Fmt(string.IsNullOrWhiteSpace(feature.PhoneNumber) ? "—" : feature.PhoneNumber) },
+            new[] { "پلاک / قطعه:", Fmt(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "—" : feature.ParcelNumber), "کاربری طرح:", Fmt(string.IsNullOrWhiteSpace(feature.LandUse) ? "—" : feature.LandUse) },
+            new[] { "مساحت برداشت‌شده:", Fmt($"{gross:N2} مترمربع"), "محیط کل:", Fmt($"{perim:N2} متر") },
+            new[] { "کسری معبر / اصلاحی:", Fmt($"{ded:N2} مترمربع"), "مساحت بلامانع:", Fmt($"{net:N2} مترمربع") }
+        }, compact: true));
+
+        body.Add(MakeSectionHeader("۲. وضعیت فعلی عرصه و مدارک مالکیت (تکمیل در محل)"));
+        body.Add(MakeParagraph("وضعیت فعلی زمین:   ☐ زمین بایر    ☐ دارای حصارکشی    ☐ دارای بنای قدیم    ☐ در حال احداث    ☐ خلاف ساختمانی (ماده ۱۰۰)", false, 20, "0F172A", "right", 50));
+        body.Add(MakeParagraph("مدرک مالکیت:   ☐ سند رسمی شش‌دانگ    ☐ گواهی شورای شهر و تعهد محضری (مستثنیات)    ☐ قرارداد واگذاری بنیاد مسکن    ☐ قولنامه عادی", false, 20, "0F172A", "right", 70));
+
+        body.Add(MakeSectionHeader("۳. تحلیل مکانی، حدود اربعه و سوابق بازدید"));
+        string autoDesc = GeometryAnalysisService.BuildAutoParcelDescription(analysis, persian);
+        if (!string.IsNullOrWhiteSpace(autoDesc))
+        {
+            foreach (var line in autoDesc.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+                body.Add(MakeParagraph(line, false, 20, "0F172A", "right", 40));
+        }
+        if (feature.InspectionHistory.Count > 0)
+        {
+            var histRows = feature.InspectionHistory.Select(h => new[] { Fmt(h.DateShamsi), Fmt(h.Stage), Fmt(h.ViolationSummary), Fmt(h.Notes) }).ToList();
+            body.Add(MakeTable(new[] { "تاریخ", "مرحله", "خلاصه وضعیت / تخلف", "توضیحات" }, histRows, compact: true));
+        }
+
+        body.Add(MakeSectionHeader("۴. نظریه کارشناس بازدیدکننده و تأیید نهایی"));
+        body.Add(MakeParagraph("شرح مشاهدات میدانی و تذکرات فنی: ..................................................................................................................................................", false, 20, "334155", "right", 100));
+        body.Add(MakeTable(
+            new[] { "امضای مالک / متقاضی", "کارشناس بازدیدکننده", "مسئول واحد شهرسازی" },
+            new List<string[]> { new[] { "\n\nامضا و اثر انگشت", "\n\nامضا و مهر", "\n\nامضا و مهر" } },
+            compact: false));
+
+        SaveSimpleDocx(filePath, body);
+    }
+
+
+    /// <summary>تولید فرم رسمی Word «پاسخ استعلام کاربری و وضعیت تعریض» (برای دفترخانه، ثبت اسناد، بنیاد مسکن و بانک)</summary>
+    public static void ExportLandUseInquiryDocx(
+        string filePath,
+        SurveyFeature feature,
+        PrintSettings settings, bool persianDigits,
+        CadRenderModel? cadModel,
+        IReadOnlyList<SurveyFeature>? allFeatures = null,
+        string? recipientTitle = null)
+    {
+        bool persian = persianDigits;
+        string Fmt(string s) => persian ? PersianTextHelper.ToPersianDigits(s) : s;
+        string org = string.IsNullOrWhiteSpace(settings.EngineerOrCompany) ? "شهرداری بریس — واحد شهرسازی و معماری" : settings.EngineerOrCompany;
+        string dateStr = PersianTextHelper.GetTodayShamsi(persian);
+        string to = string.IsNullOrWhiteSpace(recipientTitle) ? "ریاست محترم اداره ثبت اسناد و املاک / دفتر اسناد رسمی" : recipientTitle;
+
+        var analysis = GeometryAnalysisService.AnalyzeParcelContext(feature, allFeatures ?? Array.Empty<SurveyFeature>(), cadModel);
+        var frontage = CadToolsService.AnalyzeParcelFrontage(feature, cadModel);
+        double gross = settings.UseGroundArea ? feature.Metrics.GroundAreaSqMeters : feature.Metrics.PlanarAreaSqMeters;
+        double ded = Math.Min(gross, feature.ReformAreaSqMeters);
+        double net = Math.Max(0, gross - ded);
+        int zone = feature.Points.FirstOrDefault()?.UtmZone ?? 41;
+        string jam = feature.Points.Count > 0
+            ? JamDeedPlacementService.BuildJamCode(feature.Metrics.CentroidX, feature.Metrics.CentroidY, zone)
+            : "—";
+
+        var body = new XElement(W + "body");
+        body.Add(MakeParagraph("بسمه تعالی", true, 22, "0F172A", "center", 30));
+        body.Add(MakeParagraph(Fmt(org), true, 28, "1E3A5F", "center", 40));
+        body.Add(MakeParagraph("برگه رسمی پاسخ استعلام کاربری، ضوابط طرح و وضعیت تعریض ملک", true, 25, "0F172A", "center", 60));
+        body.Add(MakeParagraph(Fmt($"تاریخ: {dateStr}   |   شماره نامه: ................   |   پیوست: نقشه UTM"), false, 20, "475569", "center", 100));
+
+        body.Add(MakeParagraph($"مخاطب محترم: {to}", true, 22, "1E293B", "right", 60));
+        body.Add(MakeParagraph(
+            "با سلام و احترام؛ عطف به استعلام واصله و پس از بررسی نقشه UTM ارائه‌شده و تطبیق آن با نقشه‌های مصوب طرح هادی / تفصیلی و بازدید فنی، وضعیت ملک به شرح زیر اعلام می‌گردد:",
+            false, 20, "334155", "right", 100));
+
+        body.Add(MakeSectionHeader("۱. مشخصات هویتی و جغرافیایی ملک"));
+        body.Add(MakeTable(null, new List<string[]>
+        {
+            new[] { "نام مالک / متقاضی", Fmt(string.IsNullOrWhiteSpace(feature.EffectiveOwnerName) ? "—" : feature.EffectiveOwnerName), "پلاک ثبتی / قطعه", Fmt(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "—" : feature.ParcelNumber) },
+            new[] { "کد جام (مرکز ملک)", Fmt(jam), "محله / نشانی", Fmt(string.IsNullOrWhiteSpace(feature.Address) ? (string.IsNullOrWhiteSpace(feature.GroupName) ? "—" : feature.GroupName) : feature.Address) },
+            new[] { "کاربری در طرح مصوب", Fmt(string.IsNullOrWhiteSpace(feature.LandUse) ? "مسکونی (بر اساس نقشه طرح)" : feature.LandUse), "موقعیت و نوع قطعه", Fmt(frontage.ParcelType) },
+            new[] { "مساحت کل (وضع موجود)", Fmt($"{gross:F2} مترمربع"), "مجموع طول بَرِ معبر", Fmt($"{frontage.TotalFrontageMeters:F2} متر") }
+        }));
+
+        body.Add(MakeSectionHeader("۲. وضعیت تعریض، اصلاحی معبر و مساحت باقیمانده"));
+        string encStatus = ded > 0.05
+            ? $"ملک دارای کسری اصلاحی / تعریض به میزان {ded:F2} مترمربع بوده و مساحت خالص بلامانع پس از رعایت بر اصلاحی برابر با {net:F2} مترمربع می‌باشد."
+            : "بر اساس انطباق فعلی، ملک در مسیر تعریض معبر مصوب قرار ندارد و کل مساحت وضع موجود بلامانع است.";
+        body.Add(MakeParagraph(Fmt(encStatus), true, 20, ded > 0.05 ? "B91C1C" : "047857", "right", 80));
+
+        body.Add(MakeTable(
+            new[] { "شرح", "مساحت کل (مترمربع)", "میزان در مسیر تعریض", "مساحت خالص باقیمانده" },
+            new List<string[]>
+            {
+                new[] { "ارقام قطعی فنی", Fmt($"{gross:F2}"), Fmt($"{ded:F2}"), Fmt($"{net:F2}") }
+            }));
+
+        body.Add(MakeSectionHeader("۳. مختصات UTM گوشه‌های ملک"));
+        var ptRows = feature.Points.Select((pt, idx) => new[]
+        {
+            Fmt((idx + 1).ToString()),
+            pt.Label,
+            Fmt(pt.Easting.ToString("F3")),
+            Fmt(pt.Northing.ToString("F3")),
+            $"{pt.UtmZone}{(pt.IsNorthernHemisphere ? "N" : "S")}"
+        }).ToList();
+        body.Add(MakeTable(new[] { "ردیف", "نقطه", "X (Easting)", "Y (Northing)", "زون" }, ptRows, compact: true));
+
+        body.Add(MakeSectionHeader("۴. تذکرات و امضاهای رسمی"));
+        body.Add(MakeParagraph(
+            "• این پاسخ صرفاً از نظر ضوابط شهرسازی و کاربری مصوب معتبر بوده و هیچ‌گونه حقی در خصوص مالکیت ایجاد نمی‌نماید.\n• هرگونه عملیات ساختمانی منوط به اخذ پروانه ساختمانی و رعایت دقیق بر و کف مصوب شهرداری است.",
+            false, 19, "475569", "right", 90));
+        body.Add(MakeTable(
+            new[] { "کارشناس شهرسازی / نقشه‌بردار", "مسئول واحد شهرسازی", "شهردار / مقام مجاز" },
+            new List<string[]> { new[] { "\n\nامضا و مهر", "\n\nامضا و مهر", "\n\nامضا و مهر" } },
+            compact: false));
+
+        SaveSimpleDocx(filePath, body);
+    }
+
+    private static void SaveSimpleDocx(string filePath, XElement body)
+    {
+        body.Add(new XElement(W + "sectPr",
+            new XElement(W + "pgSz", new XAttribute(W + "w", "11906"), new XAttribute(W + "h", "16838")),
+            new XElement(W + "pgMar",
+                new XAttribute(W + "top", "720"), new XAttribute(W + "right", "720"),
+                new XAttribute(W + "bottom", "720"), new XAttribute(W + "left", "720")),
+            new XElement(W + "bidi")));
+
+        var docXml = new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(W + "document", new XAttribute(XNamespace.Xmlns + "w", W), body));
+
+        if (File.Exists(filePath)) File.Delete(filePath);
+        using var zip = ZipFile.Open(filePath, ZipArchiveMode.Create);
+        WriteEntry(zip, "[Content_Types].xml",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
+        WriteEntry(zip, "_rels/.rels",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+        WriteEntry(zip, "word/_rels/document.xml.rels",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"/>");
+        WriteEntry(zip, "word/document.xml", docXml.ToString(SaveOptions.DisableFormatting));
+    }
+
 }

@@ -53,7 +53,7 @@ public partial class OfflineMapDownloadWindow : Window
         if (maxZ < minZ) maxZ = minZ;
 
         int est = SatelliteTileService.EstimateAreaTileCount(_minLat, _maxLat, _minLon, _maxLon, minZ, maxZ);
-        if (est > 6000 && MessageBox.Show($"تعداد کاشی‌ها {est:N0} عدد است. ادامه می‌دهید؟", "تأیید دانلود حجیم",
+        if (est > 6000 && AppDialog.Show($"تعداد کاشی‌ها {est:N0} عدد است. ادامه می‌دهید؟", "تأیید دانلود حجیم",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
@@ -79,7 +79,7 @@ public partial class OfflineMapDownloadWindow : Window
         CmbMaxZoom.IsEnabled = true;
 
         TxtProgressStatus.Text = $"✓ پایان یافت! دانلود جدید: {dl:N0} | موجود در کش: {sk:N0} | ناموفق: {fl:N0}";
-        MessageBox.Show($"ذخیره آفلاین محدوده تکمیل شد.\n\nکاشی‌های جدید: {dl:N0}\nموجود از قبل: {sk:N0}\nناموفق: {fl:N0}",
+        AppDialog.Show($"ذخیره آفلاین محدوده تکمیل شد.\n\nکاشی‌های جدید: {dl:N0}\nموجود از قبل: {sk:N0}\nناموفق: {fl:N0}",
             "نقشه آفلاین آماده است", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 

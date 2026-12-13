@@ -1,7 +1,7 @@
 <Window x:Class="NegarestanCAD.Views.FeatureDetailsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="شناسنامه کامل محدوده و پرونده ملک — نگارستان کَد"
+        Title="شناسنامه کامل محدوده و پرونده ملک — نگارستان کد"
         Height="660" Width="560" ResizeMode="CanResizeWithGrip"
         WindowStartupLocation="CenterOwner"
         FlowDirection="RightToLeft"

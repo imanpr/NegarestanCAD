@@ -221,9 +221,19 @@ public class SurveyFeature : INotifyPropertyChanged
     [JsonIgnore] public double OffsetAreaDeltaSqMeters { get; set; }
 
     /// <summary>مساحت در مسیر تعریض / اصلاحی (در حالت عقب‌نشینی منفی)</summary>
-    [JsonIgnore] public double ReformAreaSqMeters => OffsetMeters < -1e-6 && OffsetPolygon.Count >= 3 ? Math.Abs(OffsetAreaDeltaSqMeters) : 0;
-    /// <summary>مساحت باقیمانده مفید ملک پس از کسر اصلاحی</summary>
-    [JsonIgnore] public double NetRemainingAreaSqMeters => OffsetMeters < -1e-6 && OffsetPolygon.Count >= 3 ? OffsetAreaSqMeters : Metrics.GroundAreaSqMeters;
+    public double ManualStreetDeductionSqMeters { get; set; }
+    public double AllowedOccupancyPercent { get; set; } = 60.0;
+    public int AllowedFloors { get; set; } = 2;
+
+    [JsonIgnore] public double ReformAreaSqMeters =>
+        ManualStreetDeductionSqMeters > 0.01
+            ? ManualStreetDeductionSqMeters
+            : (OffsetMeters < -1e-6 && OffsetPolygon.Count >= 3 ? Math.Abs(OffsetAreaDeltaSqMeters) : 0);
+
+    [JsonIgnore] public double NetRemainingAreaSqMeters =>
+        ManualStreetDeductionSqMeters > 0.01
+            ? Math.Max(0, Metrics.GroundAreaSqMeters - ManualStreetDeductionSqMeters)
+            : (OffsetMeters < -1e-6 && OffsetPolygon.Count >= 3 ? OffsetAreaSqMeters : Metrics.GroundAreaSqMeters);
 
     // کش کادر محاط (AABB) برای رندر و تحلیل فوق‌سریع روی ۱۰۰۰+ محدوده
     [JsonIgnore] public double MinX { get; private set; }
@@ -372,4 +382,16 @@ public class LandUseMatchInfo
     public int MatchCount { get; set; }
     public string SuggestedLabel { get; set; } = string.Empty;
     public string ColorHex => $"#{Color.R:X2}{Color.G:X2}{Color.B:X2}";
+}
+
+/// <summary>یادداشت و فلش راهنما روی نقشه (Leader / Callout — قابل چاپ رسمی و خروجی DXF)</summary>
+public class CadLeaderAnnotation
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public double TargetX { get; set; }
+    public double TargetY { get; set; }
+    public double LabelX { get; set; }
+    public double LabelY { get; set; }
+    public string Text { get; set; } = "یادداشت";
+    public string ColorHex { get; set; } = "#38BDF8";
 }

@@ -1,0 +1,257 @@
+<Window x:Class="NegarestanCAD.Views.ParcelOverlapAndFootprintWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ابزارهای تحلیلی و هندسی پیشرفته (معارض، بَر معبر، پاکات ساختمانی و اتوکد)"
+        Width="860" Height="640" MinWidth="740" MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        Background="#0F172A" Foreground="#F1F5F9"
+        FlowDirection="RightToLeft"
+        FontFamily="{x:Static local:App.PersianFontFamily}"
+        xmlns:local="clr-namespace:NegarestanCAD">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#1E293B" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+            <DockPanel>
+                <TextBlock x:Name="TxtHeaderTitle" Text="تحلیل پیشرفته محدوده فعال" FontSize="14" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TxtHeaderStats" Text="" FontSize="11.5" Foreground="#34D399" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+
+        <TabControl x:Name="MainTabs" Grid.Row="1" Background="#0F172A" BorderBrush="#334155">
+            <!-- تب ۱: تشخیص معارض و همپوشانی املاک -->
+            <TabItem Header="⚠️ تشخیص معارض و همپوشانی">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="#1E293B" CornerRadius="6" Padding="10" Margin="0,0,0,8" BorderBrush="#334155" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="TxtOverlapSummary" Grid.Column="0" Text="در حال بررسی همپوشانی..." FontSize="12" Foreground="#FDE047" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <Button Grid.Column="1" Content="↻ بررسی مجدد" Click="BtnRefreshOverlap_Click" Padding="12,5"/>
+                        </Grid>
+                    </Border>
+
+                    <DataGrid x:Name="DgOverlaps" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                              Background="#1E293B" Foreground="#F1F5F9" RowBackground="#0F172A" AlternatingRowBackground="#162032"
+                              BorderBrush="#334155" HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="پرونده / مالک متعارض" Binding="{Binding OtherName}" Width="*"/>
+                            <DataGridTextColumn Header="پلاک ثبتی" Binding="{Binding ParcelNumber}" Width="140"/>
+                            <DataGridTextColumn Header="مساحت و درصد همپوشانی" Binding="{Binding AreaDisplay}" Width="190"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="● هایلایت محدوده‌های تداخل روی نقشه" Click="BtnHighlightOverlaps_Click" Style="{StaticResource PrimaryButtonStyle}" Padding="12,6" Margin="0,0,8,0"/>
+                        <Button Content="➕ ذخیره بخش تداخل انتخاب‌شده به‌عنوان محدوده جداگانه" Click="BtnSaveOverlapParcel_Click" Padding="12,6"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- تب ۲: بَرِ معبر، نوع قطعه و پاکات ساختمانی مجاز -->
+            <TabItem Header="🏢 بَر معبر و پاکات ساختمانی">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="10">
+                        <!-- تحلیل بَر معبر -->
+                        <Border Background="#1E293B" CornerRadius="8" Padding="10" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="▪ تشخیص خودکار نوع قطعه (یک‌بر، دوبر/نبش، سه‌بر) و طول بَرِ معبر" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                                <TextBlock x:Name="TxtFrontageSummary" Text="" FontSize="12" Foreground="#34D399" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <DataGrid x:Name="DgFrontage" Height="135" AutoGenerateColumns="False" IsReadOnly="True"
+                                          Background="#0F172A" Foreground="#F1F5F9" RowBackground="#0F172A" AlternatingRowBackground="#162032"
+                                          BorderBrush="#334155" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="ضلع" Binding="{Binding EdgeName}" Width="80"/>
+                                        <DataGridTextColumn Header="جهت" Binding="{Binding Direction}" Width="80"/>
+                                        <DataGridTextColumn Header="طول (متر)" Binding="{Binding LengthMeters, StringFormat=F2}" Width="90"/>
+                                        <DataGridCheckBoxColumn Header="مجاور معبر" Binding="{Binding IsAdjacentToStreet}" Width="85"/>
+                                        <DataGridTextColumn Header="وضعیت معبر / عرض" Binding="{Binding StreetLabel}" Width="*"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- پاکات ساختمانی مجاز -->
+                        <Border Background="#1E293B" CornerRadius="8" Padding="10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="🏗️ ترسیم خودکار سطح اشغال و پاکات ساختمانی مجاز (Building Footprint)" FontWeight="Bold" Foreground="#F59E0B" Margin="0,0,0,8"/>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <RadioButton x:Name="RbFootprintPercent" Content="بر اساس درصد سطح اشغال (مثلاً ۶۰٪ + ۲ متر)" IsChecked="True" Margin="0,0,16,0" Foreground="#E2E8F0" Checked="FootprintMode_Changed"/>
+                                    <RadioButton x:Name="RbFootprintSetbacks" Content="بر اساس عقب‌نشینی ۴ جهت (متر)" Foreground="#E2E8F0" Checked="FootprintMode_Changed"/>
+                                </StackPanel>
+
+                                <Grid x:Name="PnlFootprintPercent" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                        <TextBlock Text="درصد سطح اشغال (%):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtOccPercent" Text="60" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,6,0">
+                                        <TextBlock Text="پیش‌آمدگی / اضافه (متر):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtExtraDepth" Text="2" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,6,0">
+                                        <TextBlock Text="تعداد طبقات مجاز:" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtFloors" Text="2" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3">
+                                        <TextBlock Text="جهت استقرار بنا:" FontSize="11" Foreground="#94A3B8"/>
+                                        <ComboBox x:Name="CmbBuildSide" SelectedIndex="0">
+                                            <ComboBoxItem Content="شمالی (حیاط در جنوب)"/>
+                                            <ComboBoxItem Content="جنوبی (حیاط در شمال)"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid x:Name="PnlFootprintSetbacks" Visibility="Collapsed" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                        <TextBlock Text="عقب‌نشینی شمال (m):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtSetNorth" Text="0" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,6,0">
+                                        <TextBlock Text="عقب‌نشینی جنوب (m):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtSetSouth" Text="4" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,6,0">
+                                        <TextBlock Text="عقب‌نشینی شرق (m):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtSetEast" Text="0" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3">
+                                        <TextBlock Text="عقب‌نشینی غرب (m):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtSetWest" Text="0" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <TextBlock x:Name="TxtFootprintResult" Text="" FontSize="11.5" Foreground="#34D399" Margin="0,4,0,8" TextWrapping="Wrap"/>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="⚙ محاسبه پاکات ساختمانی" Click="BtnCalcFootprint_Click" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Margin="0,0,8,0"/>
+                                    <Button Content="📐 ثبت پاکات روی نقشه به‌عنوان محدوده بنا" Click="BtnSaveFootprint_Click" Style="{StaticResource SuccessButtonStyle}" Padding="12,5"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- تب ۳: ابزارهای هندسی اتوکد (Union / Subtract / Transform / Exact Area) -->
+            <TabItem Header="📐 ابزارهای هندسی اتوکد">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="10">
+                        <!-- تجمیع و تفریق -->
+                        <Border Background="#1E293B" CornerRadius="8" Padding="10" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="🔗 تجمیع (Union) و تفریق (Subtract) دو محدوده" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="محدوده دوم:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <ComboBox x:Name="CmbSecondFeature" Grid.Column="1" DisplayMemberPath="EffectiveOwnerName" Margin="0,0,8,0"/>
+                                    <Button Grid.Column="2" Content="➕ تجمیع (Union)" Click="BtnUnion_Click" Style="{StaticResource SuccessButtonStyle}" Padding="10,5" Margin="0,0,6,0"/>
+                                    <Button Grid.Column="3" Content="➖ تفریق (Subtract)" Click="BtnSubtract_Click" Padding="10,5"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- جابه‌جایی، چرخش و مقیاس دقیق حول نقطه مبنا -->
+                        <Border Background="#1E293B" CornerRadius="8" Padding="10" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="↻ جابه‌جایی (Move)، چرخش (Rotate) و مقیاس (Scale) دقیق حول نقطه مبنا" FontWeight="Bold" Foreground="#F59E0B" Margin="0,0,0,6"/>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                        <TextBlock Text="نقطه مبنا:" FontSize="11" Foreground="#94A3B8"/>
+                                        <ComboBox x:Name="CmbBasePoint"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,6,0">
+                                        <TextBlock Text="ΔX شرقی (متر):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtMoveX" Text="0" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,6,0">
+                                        <TextBlock Text="ΔY شمالی (متر):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtMoveY" Text="0" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3" Margin="0,0,6,0">
+                                        <TextBlock Text="چرخش ساعتگرد (°):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtRotateDeg" Text="0" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="ضریب مقیاس:" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtScaleFactor" Text="1.0" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Button Content="✅ اعمال تبدیل دقیق روی محدوده فعال" Click="BtnApplyTransform_Click" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Left" Padding="14,5"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- تنظیم دقیق مساحت (Scale to Exact Area) -->
+                        <Border Background="#1E293B" CornerRadius="8" Padding="10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="◎ تنظیم دقیق مساحت با جابه‌جایی موازی یک ضلع (مطابق مساحت سند)" FontWeight="Bold" Foreground="#34D399" Margin="0,0,0,6"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                        <TextBlock Text="ضلع متحرک:" FontSize="11" Foreground="#94A3B8"/>
+                                        <ComboBox x:Name="CmbAdjustEdge"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                        <TextBlock Text="مساحت هدف دقیق (مترمربع):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtTargetArea" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="2" Content="⚡ تنظیم مساحت دقیق" Click="BtnAdjustExactArea_Click" Style="{StaticResource SuccessButtonStyle}" VerticalAlignment="Bottom" Padding="14,6"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <Grid Grid.Row="2" Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="TxtFooterHint" Grid.Column="0" Text="تغییرات اعمال‌شده روی محدوده فعال با Ctrl+Z قابل بازگشت هستند." FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Content="بستن" Click="BtnClose_Click" Padding="20,6"/>
+        </Grid>
+    </Grid>
+</Window>

@@ -131,6 +131,7 @@ public class CadLayerItem : INotifyPropertyChanged
     public string Name { get; set; } = "0";
     public RgbColor Color { get; set; } = new(220, 220, 220);
     public int EntityCount { get; set; }
+    public bool DefaultIsVisible { get; set; } = true;
 
     public string ColorHex => $"#{Color.R:X2}{Color.G:X2}{Color.B:X2}";
 

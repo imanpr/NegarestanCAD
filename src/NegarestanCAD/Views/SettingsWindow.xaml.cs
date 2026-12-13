@@ -79,6 +79,18 @@ public partial class SettingsWindow : Window
         ChkAutoOverlap.IsChecked = _settings.EnableAutoOverlapDetection;
         ChkDefaultExportAll.IsChecked = _settings.DefaultExportAllVisible;
         TxtVisionApiKey.Text = _settings.VisionApiKey;
+        string savedProv = string.IsNullOrWhiteSpace(_settings.AiProvider) ? "OpenRouter" : _settings.AiProvider;
+        for (int i = 0; i < CmbAiProvider.Items.Count; i++)
+        {
+            if (CmbAiProvider.Items[i] is ComboBoxItem cbi && string.Equals(cbi.Tag as string, savedProv, StringComparison.OrdinalIgnoreCase))
+            {
+                CmbAiProvider.SelectedIndex = i;
+                break;
+            }
+        }
+        if (CmbAiProvider.SelectedIndex < 0) CmbAiProvider.SelectedIndex = 0;
+        TxtAiBaseUrl.Text = string.IsNullOrWhiteSpace(_settings.AiBaseUrl) ? GeminiAiService.GetDefaultBaseUrl(savedProv) : _settings.AiBaseUrl;
+        TxtAiModelName.Text = string.IsNullOrWhiteSpace(_settings.AiModelName) ? GeminiAiService.GetDefaultModel(savedProv) : _settings.AiModelName;
 
         RefreshCacheSizeText();
     }
@@ -148,7 +160,7 @@ public partial class SettingsWindow : Window
     {
         SatelliteTileService.ClearCache();
         RefreshCacheSizeText();
-        MessageBox.Show("کش تصاویر ماهواره‌ای پاک‌سازی شد.", "پاک‌سازی کش", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show("کش تصاویر ماهواره‌ای پاک‌سازی شد.", "پاک‌سازی کش", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void BtnSave_Click(object sender, RoutedEventArgs e)
@@ -197,6 +209,10 @@ public partial class SettingsWindow : Window
         _settings.EnableAutoOverlapDetection = ChkAutoOverlap.IsChecked == true;
         _settings.DefaultExportAllVisible = ChkDefaultExportAll.IsChecked == true;
         _settings.VisionApiKey = TxtVisionApiKey.Text.Trim();
+        _settings.AiProvider = (CmbAiProvider.SelectedItem as ComboBoxItem)?.Tag as string ?? "OpenRouter";
+        _settings.AiBaseUrl = TxtAiBaseUrl.Text.Trim();
+        _settings.AiModelName = TxtAiModelName.Text.Trim();
+        GeminiAiService.Configure(_settings);
 
         StartupCadPathChanged = !string.Equals(_initialCadPath, _settings.DefaultStartupCadPath, StringComparison.OrdinalIgnoreCase);
 
@@ -210,4 +226,32 @@ public partial class SettingsWindow : Window
         DialogResult = false;
         Close();
     }
+
+    private void CmbAiProvider_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        if (CmbAiProvider.SelectedItem is ComboBoxItem cbi && cbi.Tag is string prov)
+        {
+            TxtAiBaseUrl.Text = GeminiAiService.GetDefaultBaseUrl(prov);
+            TxtAiModelName.Text = GeminiAiService.GetDefaultModel(prov);
+        }
+    }
+
+    private async void BtnTestAiConnection_Click(object sender, RoutedEventArgs e)
+    {
+        BtnTestAiConnection.IsEnabled = false;
+        BtnTestAiConnection.Content = "در حال تست...";
+        try
+        {
+            string prov = (CmbAiProvider.SelectedItem as ComboBoxItem)?.Tag as string ?? "OpenRouter";
+            var (ok, msg) = await GeminiAiService.TestConnectionAsync(prov, TxtAiBaseUrl.Text, TxtAiModelName.Text, TxtVisionApiKey.Text);
+            AppDialog.Show(msg, ok ? "اتصال موفق" : "نتیجه تست اتصال", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally
+        {
+            BtnTestAiConnection.IsEnabled = true;
+            BtnTestAiConnection.Content = "⚡ تست اتصال";
+        }
+    }
+
 }

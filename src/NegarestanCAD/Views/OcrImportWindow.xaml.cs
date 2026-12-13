@@ -178,7 +178,7 @@ public partial class OcrImportWindow : Window
         var valid = Points.Where(p => p.Easting > 1000 && p.Northing > 1000).ToList();
         if (valid.Count < 3)
         {
-            MessageBox.Show(this, "لطفاً حداقل ۳ نقطه UTM معتبر وارد یا استخراج کنید.", "نقاط ناکافی", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, "لطفاً حداقل ۳ نقطه UTM معتبر وارد یا استخراج کنید.", "نقاط ناکافی", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         ConfirmedPoints = valid;

@@ -8,11 +8,11 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>NegarestanCAD</AssemblyName>
     <RootNamespace>NegarestanCAD</RootNamespace>
-    <Version>1.7.0</Version>
+    <Version>1.8.0</Version>
     <Authors>ایمان پرهیزکار — شهرداری بریس</Authors>
     <Company>شهرداری بریس</Company>
     <Copyright>© 1405 شهرداری بریس - ایمان پرهیزکار</Copyright>
-    <Product>نگارستان کَد - سامانه حرفه‌ای نمایش DWG، نقشه ماهواره‌ای، GIS و نقشه‌برداری UTM</Product>
+    <Product>نگارستان کد - سامانه حرفه‌ای نمایش DWG، نقشه ماهواره‌ای، GIS و نقشه‌برداری UTM</Product>
     <Description>اپلیکیشن ویندوزی فارسی برای نمایش نقشه‌های DWG/DXF و تصاویر ماهواره‌ای، اتصال GIS (WMS/WFS/REST)، پایش ساخت‌وساز، اصلاحی معابر، ژئورفرنس، توپوگرافی و پرینت رسمی دوگانه</Description>
     <ApplicationIcon>NegarestanCAD.ico</ApplicationIcon>
   </PropertyGroup>

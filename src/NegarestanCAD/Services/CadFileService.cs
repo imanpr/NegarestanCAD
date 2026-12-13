@@ -41,8 +41,8 @@ public static class CadFileService
             layerMap[layer.Name] = new CadLayerItem
             {
                 Name = layer.Name,
-                //IsVisible = layer.IsOn,
                 IsVisible = layer.IsOn && (((int)layer.Flags & 1) == 0),
+                DefaultIsVisible = layer.IsOn && (((int)layer.Flags & 1) == 0),
                 Color = color,
                 EntityCount = 0
             };

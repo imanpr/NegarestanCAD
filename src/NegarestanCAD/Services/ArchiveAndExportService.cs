@@ -127,7 +127,7 @@ public static class ArchiveAndExportService
         // شیت ۱: داشبورد آماری به تفکیک محله و کاربری
         var wsSum = wb.Worksheets.Add("داشبورد آماری");
         wsSum.RightToLeft = true;
-        wsSum.Cell(1, 1).Value = "گزارش مدیریتی پروژه — نگارستان کَد نسخه ۱.۷.۰";
+        wsSum.Cell(1, 1).Value = "گزارش مدیریتی پروژه — نگارستان کد نسخه ۱.۷.۰";
         wsSum.Range(1, 1, 1, 5).Merge().Style.Font.SetBold(true).Font.SetFontSize(14).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A5F")).Font.SetFontColor(XLColor.White);
 
         wsSum.Cell(3, 1).Value = "شاخص"; wsSum.Cell(3, 2).Value = "مقدار";

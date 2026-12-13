@@ -1,7 +1,7 @@
 <Window x:Class="NegarestanCAD.Views.ElevationProfileWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="تحلیل ارتفاع (DEM)، شیب زمین و پروفیل طولی — نگارستان کَد"
+        Title="تحلیل ارتفاع (DEM)، شیب زمین و پروفیل طولی — نگارستان کد"
         Width="780" Height="600"
         WindowStartupLocation="CenterOwner"
         FlowDirection="RightToLeft"

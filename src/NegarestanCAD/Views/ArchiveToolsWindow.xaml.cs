@@ -38,7 +38,7 @@ public partial class ArchiveToolsWindow : Window
 
     private void BtnPickArchiveDir_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = "انتخاب پوشه بایگانی پروژه‌های نگارستان کَد" };
+        var dlg = new OpenFolderDialog { Title = "انتخاب پوشه بایگانی پروژه‌های نگارستان کد" };
         if (dlg.ShowDialog(this) == true)
             TxtArchiveDir.Text = dlg.FolderName;
     }
@@ -64,13 +64,13 @@ public partial class ArchiveToolsWindow : Window
 
     private void BtnCompareProject_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog { Filter = "پروژه نگارستان کَد (*.cadproj)|*.cadproj" };
+        var dlg = new OpenFileDialog { Filter = "پروژه نگارستان کد (*.cadproj)|*.cadproj" };
         if (dlg.ShowDialog(this) != true) return;
 
         var baseline = ProjectIoService.LoadProject(dlg.FileName);
         if (baseline == null)
         {
-            MessageBox.Show(this, "فایل پروژه مبنا قابل خواندن نیست.", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show(this, "فایل پروژه مبنا قابل خواندن نیست.", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
         var diffs = ArchiveAndExportService.CompareProjects(_features, baseline);
@@ -83,7 +83,7 @@ public partial class ArchiveToolsWindow : Window
         var dlg = new SaveFileDialog { Filter = "Interactive HTML Map (*.html)|*.html", FileName = "NegarestanCAD_Map.html" };
         if (dlg.ShowDialog(this) != true) return;
         HtmlMapExportService.ExportInteractiveHtmlMap(dlg.FileName, _currentDoc.ProjectName, _features, _useGround, _persianDigits);
-        MessageBox.Show(this, "فایل نقشه تعاملی HTML با موفقیت ساخته شد و آماده ارسال در واتساپ/ایتا است.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show(this, "فایل نقشه تعاملی HTML با موفقیت ساخته شد و آماده ارسال در واتساپ/ایتا است.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void BtnExportExecExcel_Click(object sender, RoutedEventArgs e)
@@ -91,7 +91,7 @@ public partial class ArchiveToolsWindow : Window
         var dlg = new SaveFileDialog { Filter = "Excel Workbook (*.xlsx)|*.xlsx", FileName = "گزارش_مدیریتی_املاک.xlsx" };
         if (dlg.ShowDialog(this) != true) return;
         ArchiveAndExportService.ExportExecutiveExcel(dlg.FileName, _features, _useGround);
-        MessageBox.Show(this, "گزارش اکسل مدیریتی ۳ شیتی با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show(this, "گزارش اکسل مدیریتی ۳ شیتی با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void BtnCreatePack_Click(object sender, RoutedEventArgs e)
@@ -99,7 +99,7 @@ public partial class ArchiveToolsWindow : Window
         var dlg = new SaveFileDialog { Filter = "بسته قابل انتقال نگارستان (*.ngpack)|*.ngpack", FileName = "NegarestanProject.ngpack" };
         if (dlg.ShowDialog(this) != true) return;
         ArchiveAndExportService.CreatePortablePack(dlg.FileName, _currentDoc, _printSettings);
-        MessageBox.Show(this, "بسته قابل انتقال پروژه (.ngpack) با تمام ضمائم ساخته شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show(this, "بسته قابل انتقال پروژه (.ngpack) با تمام ضمائم ساخته شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void BtnExtractPack_Click(object sender, RoutedEventArgs e)
@@ -122,7 +122,7 @@ public partial class ArchiveToolsWindow : Window
     {
         if (_activeFeature == null || _activeFeature.Points.Count == 0)
         {
-            MessageBox.Show(this, "ابتدا یک محدوده دارای نقطه را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, "ابتدا یک محدوده دارای نقطه را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         var dlg = new SaveFileDialog
@@ -132,6 +132,6 @@ public partial class ArchiveToolsWindow : Window
         };
         if (dlg.ShowDialog(this) != true) return;
         ArchiveAndExportService.ExportStakeoutFile(dlg.FileName, _activeFeature, leicaGsi);
-        MessageBox.Show(this, "فایل پیاده‌سازی نقشه (Stakeout) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+        AppDialog.Show(this, "فایل پیاده‌سازی نقشه (Stakeout) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }

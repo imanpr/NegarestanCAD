@@ -48,7 +48,7 @@ public static class HtmlMapExportService
         }).ToList();
 
         string jsonData = JsonSerializer.Serialize(dtoList);
-        string safeTitle = System.Net.WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(projectTitle) ? "نقشه تعاملی نگارستان کَد" : projectTitle);
+        string safeTitle = System.Net.WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(projectTitle) ? "نقشه تعاملی نگارستان کد" : projectTitle);
         string shamsi = PersianTextHelper.GetTodayShamsi(persianDigits);
 
         string html = $$"""
@@ -79,7 +79,7 @@ public static class HtmlMapExportService
 <body>
 <header>
   <h1>{{safeTitle}}</h1>
-  <span>تاریخ تولید: {{shamsi}} | خروجی نگارستان کَد نسخه ۱.۷.۰</span>
+  <span>تاریخ تولید: {{shamsi}} | خروجی نگارستان کد نسخه ۱.۷.۰</span>
 </header>
 <div class="wrap">
   <aside id="sidebar">

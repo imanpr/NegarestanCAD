@@ -116,11 +116,11 @@ public partial class ProjectDashboardWindow : Window
         try
         {
             ProjectIoService.ExportDashboardExcel(dlg.FileName, _features, _useGround);
-            MessageBox.Show($"گزارش اکسل مدیریتی با موفقیت ذخیره شد:\n{dlg.FileName}", "خروجی اکسل", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show($"گزارش اکسل مدیریتی با موفقیت ذخیره شد:\n{dlg.FileName}", "خروجی اکسل", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در ساخت فایل اکسل:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در ساخت فایل اکسل:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 }

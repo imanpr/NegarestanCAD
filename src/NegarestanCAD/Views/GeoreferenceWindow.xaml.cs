@@ -65,7 +65,7 @@ public partial class GeoreferenceWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در باز کردن تصویر:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در باز کردن تصویر:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -97,7 +97,7 @@ public partial class GeoreferenceWindow : Window
             !double.TryParse(PersianTextHelper.ToEnglishDigits(TxtUtmX.Text.Trim()), NumberStyles.Float, CultureInfo.InvariantCulture, out double ux) ||
             !double.TryParse(PersianTextHelper.ToEnglishDigits(TxtUtmY.Text.Trim()), NumberStyles.Float, CultureInfo.InvariantCulture, out double uy))
         {
-            MessageBox.Show("مقادیر پیکسل و مختصات UTM هر دو باید عدد معتبر باشند.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("مقادیر پیکسل و مختصات UTM هر دو باید عدد معتبر باشند.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -114,7 +114,7 @@ public partial class GeoreferenceWindow : Window
     {
         if (string.IsNullOrWhiteSpace(_selectedImagePath) || _gcps.Count < 3)
         {
-            MessageBox.Show("ابتدا تصویر را انتخاب کرده و حداقل ۳ نقطه کنترل (GCP) ثبت کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("ابتدا تصویر را انتخاب کرده و حداقل ۳ نقطه کنترل (GCP) ثبت کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -131,7 +131,7 @@ public partial class GeoreferenceWindow : Window
 
         if (!GeoreferenceService.ComputeAffineTransform(ov))
         {
-            MessageBox.Show("نقاط کنترل هم‌خط هستند یا امکان محاسبه تبدیل آفین وجود ندارد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show("نقاط کنترل هم‌خط هستند یا امکان محاسبه تبدیل آفین وجود ندارد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
 

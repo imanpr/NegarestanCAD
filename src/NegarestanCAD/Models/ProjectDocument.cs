@@ -226,6 +226,9 @@ public class AppSettings
     public bool UseGroundMeasurements { get; set; } = true;
     public bool FixLegacyPersianShx { get; set; } = true;
     public bool EnableSnap { get; set; } = true;
+    public bool EnableOrtho { get; set; } = false;
+    public bool EnablePolarTracking { get; set; } = true;
+    public bool ShowCommandLine { get; set; } = true;
     public bool ShowInteriorAngles { get; set; } = true;
     public bool ShowEdgeDistances { get; set; } = true;
     public int DefaultUtmZone { get; set; } = 41;
@@ -272,12 +275,16 @@ public class AppSettings
     public string SharedTeamDbPath { get; set; } = string.Empty;
     public List<SpatialBookmark> SpatialBookmarks { get; set; } = new();
     public string VisionApiKey { get; set; } = string.Empty;
+    public string AiProvider { get; set; } = "OpenRouter"; // OpenRouter, Groq, AvalAI, GitHubModels, Ollama, GoogleAI
+    public string AiBaseUrl { get; set; } = "https://openrouter.ai/api/v1";
+    public string AiModelName { get; set; } = "openrouter/free";
+    public List<LayerVisibilityPreset> LayerPresets { get; set; } = new();
     public MunicipalFeeSettings MunicipalFees { get; set; } = new();
 }
 
 public class ProjectDocument
 {
-    public string FormatVersion { get; set; } = "1.7";
+    public string FormatVersion { get; set; } = "1.8";
     public string ProjectName { get; set; } = "پروژه بدون عنوان";
     public string? LinkedCadFilePath { get; set; }
     public int UtmZone { get; set; } = 41;
@@ -293,8 +300,15 @@ public class ProjectDocument
     public string? ActiveFeatureId { get; set; }
     public List<CadDimensionItem> Dimensions { get; set; } = new();
     public List<MapAnnotationPin> Pins { get; set; } = new();
+    public List<CadLeaderAnnotation> Leaders { get; set; } = new();
     public List<GeoreferencedImageOverlay> GeoreferencedOverlays { get; set; } = new();
 
     public PrintSettings PrintSettings { get; set; } = new();
     public AppSettings AppSettings { get; set; } = new();
+}
+
+public class LayerVisibilityPreset
+{
+    public string Name { get; set; } = string.Empty;
+    public List<string> VisibleLayers { get; set; } = new();
 }

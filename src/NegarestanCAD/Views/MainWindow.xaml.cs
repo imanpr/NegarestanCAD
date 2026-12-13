@@ -48,6 +48,7 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         _appSettings = SettingsService.Load();
+        GeminiAiService.Configure(_appSettings);
 
         for (int z = 1; z <= 60; z++) CmbUtmZone.Items.Add(z);
         CmbUtmZone.SelectedItem = Math.Clamp(_appSettings.DefaultUtmZone, 1, 60);
@@ -72,6 +73,8 @@ public partial class MainWindow : Window
         CadCanvas.PointClickedToAdd += CadCanvas_PointClickedToAdd;
         CadCanvas.PointDragStarted += RecordUndoSnapshot;
         CadCanvas.PointDragged += CadCanvas_PointDragged;
+        CadCanvas.PointSelected += Canvas_PointSelected;
+        CadCanvas.EdgeMidpointInsertRequested += Canvas_EdgeMidpointInsertRequested;
         CadCanvas.MeasurementUpdated += msg => TxtStatusMeasure.Text = msg;
         CadCanvas.ViewportChanged += CadCanvas_ViewportChanged;
         CadCanvas.PolylinePickedFromDwg += CadCanvas_PolylinePickedFromDwg;
@@ -94,6 +97,8 @@ public partial class MainWindow : Window
         SatelliteMap.PointClickedToAdd += SatelliteMap_PointClickedToAdd;
         SatelliteMap.PointDragStarted += RecordUndoSnapshot;
         SatelliteMap.PointDragged += SatelliteMap_PointDragged;
+        SatelliteMap.PointSelected += Canvas_PointSelected;
+        SatelliteMap.EdgeMidpointInsertRequested += Canvas_EdgeMidpointInsertRequested;
         SatelliteMap.MeasurementUpdated += msg => TxtStatusMeasure.Text = msg;
         SatelliteMap.ViewportChanged += SatelliteMap_ViewportChanged;
         SatelliteMap.FeatureSelectedByClick += SelectFeatureById;
@@ -122,6 +127,7 @@ public partial class MainWindow : Window
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         InitV17StartupFeatures();
+        InitV18StartupFeatures();
         SatelliteMap.SetView(_appSettings.DefaultMapLatitude, _appSettings.DefaultMapLongitude, _appSettings.DefaultMapZoom, raiseEvent: false);
         var initUtm = CoordinateConverter.LatLonToUtm(_appSettings.DefaultMapLatitude, _appSettings.DefaultMapLongitude, ActiveUtmZone);
         double initMpp = SatelliteTileService.MetersPerPixel(_appSettings.DefaultMapLatitude, _appSettings.DefaultMapZoom);
@@ -194,7 +200,7 @@ public partial class MainWindow : Window
             _autoSaveTimer.Start();
         }
 
-        SetViewMode(_appSettings.DefaultViewMode);
+        SetViewMode(_cadModel == null ? WorkspaceViewMode.SatelliteOnly : _appSettings.DefaultViewMode);
     }
 
     private int ActiveUtmZone => CmbUtmZone.SelectedItem is int z ? z : 41;
@@ -226,15 +232,15 @@ public partial class MainWindow : Window
         string name = string.IsNullOrWhiteSpace(_currentProjectPath)
             ? "پروژه جدید"
             : Path.GetFileName(_currentProjectPath);
-        Title = $"{star}نگارستان کَد v1.7.0 — {name} | شهرداری بریس";
+        Title = $"{star}نگارستان کد v1.8.0 — {name} | شهرداری بریس";
     }
 
     private bool ConfirmSaveIfDirty(string actionLabel)
     {
         if (!_hasUnsavedChanges) return true;
-        var res = MessageBox.Show(
+        var res = AppDialog.Show(
             $"تغییرات ذخیره‌نشده‌ای در پروژه وجود دارد.\nآیا پیش از {actionLabel} مایل به ذخیره آن‌ها هستید؟",
-            "تغییرات ذخیره‌نشده — نگارستان کَد",
+            "تغییرات ذخیره‌نشده — نگارستان کد",
             MessageBoxButton.YesNoCancel,
             MessageBoxImage.Warning,
             MessageBoxResult.Yes,
@@ -342,6 +348,7 @@ public partial class MainWindow : Window
         ActiveFeatureId = _activeFeature.Id,
         Dimensions = _dimensions.ToList(),
         Pins = _pins.ToList(),
+        Leaders = _leaders.ToList(),
         GeoreferencedOverlays = _georeferencedOverlays.ToList(),
         PrintSettings = _printSettings,
         AppSettings = _appSettings
@@ -516,8 +523,18 @@ public partial class MainWindow : Window
 
     private void BtnOnlyActiveFeature_Click(object sender, RoutedEventArgs e)
     {
-        foreach (var f in _features) f.IsVisible = ReferenceEquals(f, _activeFeature);
+        if (_isFeatureSelectionCleared || _activeFeature == null)
+        {
+            AppDialog.Show("ابتدا یک محدوده را از لیست انتخاب کنید تا فقط همان محدوده نمایش داده شود.", "انتخاب محدوده", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var target = _activeFeature;
+        foreach (var f in _features) f.IsVisible = ReferenceEquals(f, target);
+        _isUpdatingFeatureUi = true;
+        LstFeatures.SelectedItem = target;
+        _isUpdatingFeatureUi = false;
         RecalculateAndRefresh(recalculateAllFeatures: false);
+        TxtStatusMeasure.Text = $"فقط محدوده «{target.Name}» در حالت نمایش قرار گرفت.";
     }
 
     private void SyncActiveFeatureEditors()
@@ -595,7 +612,7 @@ public partial class MainWindow : Window
 
     private void BtnEditFeatureDetails_Click(object sender, RoutedEventArgs e)
     {
-        if (_isFeatureSelectionCleared) { MessageBox.Show("ابتدا یک محدوده را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Information); return; }
+        if (_isFeatureSelectionCleared) { AppDialog.Show("ابتدا یک محدوده را انتخاب کنید.", "توجه", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         RecordUndoSnapshot();
         var win = new FeatureDetailsWindow(_activeFeature) { Owner = this };
         if (win.ShowDialog() == true)
@@ -611,7 +628,7 @@ public partial class MainWindow : Window
         if (!EnsureFeatureEditable()) return;
         if (!_activeFeature.IsClosedPolygon || _activeFeature.Points.Count < 3 || !_activeFeature.Metrics.IsPolygonClosed)
         {
-            MessageBox.Show("برای افراز، محدوده فعال باید یک چندضلعی بسته با حداقل ۳ گوشه باشد.", "افراز قطعه", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show("برای افراز، محدوده فعال باید یک چندضلعی بسته با حداقل ۳ گوشه باشد.", "افراز قطعه", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -639,7 +656,7 @@ public partial class MainWindow : Window
 
         if (pieces.Count < 2)
         {
-            MessageBox.Show("امکان افراز با تنظیمات انتخاب‌شده وجود ندارد. لطفاً جهت برش یا تعداد قطعات را تغییر دهید.", "خطای افراز", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("امکان افراز با تنظیمات انتخاب‌شده وجود ندارد. لطفاً جهت برش یا تعداد قطعات را تغییر دهید.", "خطای افراز", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -744,7 +761,7 @@ public partial class MainWindow : Window
         if (_features.Count <= 1)
         {
             if (_activeFeature.Points.Count > 0 &&
-                MessageBox.Show("این تنها محدوده پروژه است. آیا نقاط آن پاک شود؟", "پاک‌سازی", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                AppDialog.Show("این تنها محدوده پروژه است. آیا نقاط آن پاک شود؟", "پاک‌سازی", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
                 RecordUndoSnapshot();
                 _activeFeature.Points.Clear();
@@ -755,7 +772,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (MessageBox.Show($"آیا از حذف محدوده «{_activeFeature.Name}» مطمئن هستید؟", "تأیید حذف", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (AppDialog.Show($"آیا از حذف محدوده «{_activeFeature.Name}» مطمئن هستید؟", "تأیید حذف", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
         RecordUndoSnapshot();
@@ -840,7 +857,7 @@ public partial class MainWindow : Window
     private void ClearAllDimensionsOnly()
     {
         if (_dimensions.Count == 0) return;
-        if (MessageBox.Show($"همه {_dimensions.Count} دایمنشن روی نقشه حذف شوند؟", "حذف دایمنشن‌ها",
+        if (AppDialog.Show($"همه {_dimensions.Count} دایمنشن روی نقشه حذف شوند؟", "حذف دایمنشن‌ها",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
         RecordUndoSnapshot();
@@ -864,7 +881,7 @@ public partial class MainWindow : Window
     private void ClearAllPinsOnly()
     {
         if (_pins.Count == 0) return;
-        if (MessageBox.Show($"همه {_pins.Count} پین روی نقشه حذف شوند؟", "حذف پین‌ها",
+        if (AppDialog.Show($"همه {_pins.Count} پین روی نقشه حذف شوند؟", "حذف پین‌ها",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
         RecordUndoSnapshot();
@@ -929,7 +946,7 @@ public partial class MainWindow : Window
     private void BtnClearDimsPins_Click(object sender, RoutedEventArgs e)
     {
         if (_dimensions.Count == 0 && _pins.Count == 0) return;
-        if (MessageBox.Show($"آیا از پاک کردن {_dimensions.Count} دایمنشن و {_pins.Count} پین مطمئن هستید؟", "پاک‌سازی", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+        if (AppDialog.Show($"آیا از پاک کردن {_dimensions.Count} دایمنشن و {_pins.Count} پین مطمئن هستید؟", "پاک‌سازی", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
         {
             RecordUndoSnapshot();
             _dimensions.Clear();
@@ -968,12 +985,12 @@ public partial class MainWindow : Window
         if (!GeometryAnalysisService.TryParseGoogleMapsOrCoords(clip, ActiveUtmZone, ActiveIsNorthern,
                 out double easting, out double northing, out double lat, out double lon, out _))
         {
-            MessageBox.Show("در کلیپ‌بورد مختصات یا لینک گوگل‌مپ معتبر یافت نشد.\nمثال‌های معتبر:\n• لینک Google Maps\n• 25.135843 61.188676\n• 316715.368, 2781695.808",
+            AppDialog.Show("در کلیپ‌بورد مختصات یا لینک گوگل‌مپ معتبر یافت نشد.\nمثال‌های معتبر:\n• لینک Google Maps\n• 25.135843 61.188676\n• 316715.368, 2781695.808",
                 "پیست هوشمند مختصات", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        var ans = MessageBox.Show(
+        var ans = AppDialog.Show(
             $"مختصات شناسایی شد:\nUTM: {easting:F3}, {northing:F3}\nLat/Lon: {lat:F6}, {lon:F6}\n\n• بله = افزودن به نقاط «{_activeFeature.Name}» و رفتن به نقطه\n• خیر = فقط رفتن نقشه به این موقعیت",
             "مختصات‌یاب هوشمند", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
 
@@ -990,7 +1007,7 @@ public partial class MainWindow : Window
     {
         if (!TryParseDouble(TxtOffsetMeters.Text, out double offsetVal))
         {
-            MessageBox.Show("لطفاً مقدار حریم یا عقب‌نشینی را به صورت عددی (به متر) وارد کنید.", "ورودی نامعتبر", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("لطفاً مقدار حریم یا عقب‌نشینی را به صورت عددی (به متر) وارد کنید.", "ورودی نامعتبر", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         RecordUndoSnapshot();
@@ -1015,7 +1032,7 @@ public partial class MainWindow : Window
     {
         if (_cadModel == null || _cadModel.Texts.Count == 0)
         {
-            MessageBox.Show("ابتدا یک فایل DWG یا DXF حاوی متن باز کنید.", "فایل CAD باز نیست", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show("ابتدا یک فایل DWG یا DXF حاوی متن باز کنید.", "فایل CAD باز نیست", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         if (DwgTextSearchPanel.Visibility == Visibility.Visible) CloseDwgSearchPanel();
@@ -1079,7 +1096,7 @@ public partial class MainWindow : Window
 
         if (_activeFeature.Points.Count > 0)
         {
-            var ans = MessageBox.Show(
+            var ans = AppDialog.Show(
                 $"قطعه انتخاب‌شده دارای {cleaned.Count} گوشه است.\n• بله = ساخت محدوده جدید\n• خیر = جایگزینی در محدوده فعلی ({_activeFeature.Name})",
                 "انتخاب قطعه از DWG", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             if (ans == MessageBoxResult.Cancel) return;
@@ -1268,7 +1285,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در خواندن فایل نقشه:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در خواندن فایل نقشه:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
@@ -1286,8 +1303,8 @@ public partial class MainWindow : Window
         {
             var dlg = new SaveFileDialog
             {
-                Title = forceSaveAs ? "ذخیره پروژه با نام جدید" : "ذخیره فایل پروژه نگارستان کَد",
-                Filter = "فایل پروژه نگارستان کَد (*.cadproj)|*.cadproj",
+                Title = forceSaveAs ? "ذخیره پروژه با نام جدید" : "ذخیره فایل پروژه نگارستان کد",
+                Filter = "فایل پروژه نگارستان کد (*.cadproj)|*.cadproj",
                 FileName = string.IsNullOrWhiteSpace(_currentProjectPath) ? "SurveyProject.cadproj" : Path.GetFileName(_currentProjectPath)
             };
             if (dlg.ShowDialog() != true) return false;
@@ -1307,7 +1324,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در ذخیره پروژه:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در ذخیره پروژه:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
         }
     }
@@ -1316,8 +1333,8 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFileDialog
         {
-            Title = "باز کردن فایل پروژه نگارستان کَد",
-            Filter = "فایل پروژه نگارستان کَد (*.cadproj)|*.cadproj"
+            Title = "باز کردن فایل پروژه نگارستان کد",
+            Filter = "فایل پروژه نگارستان کد (*.cadproj)|*.cadproj"
         };
         if (dlg.ShowDialog() == true)
             await LoadProjectFromPathAsync(dlg.FileName);
@@ -1351,6 +1368,9 @@ public partial class MainWindow : Window
             _dimensions.AddRange(doc.Dimensions ?? new List<CadDimensionItem>());
             _pins.Clear();
             _pins.AddRange(doc.Pins ?? new List<MapAnnotationPin>());
+            _leaders.Clear();
+            _leaders.AddRange(doc.Leaders ?? new List<CadLeaderAnnotation>());
+            CadCanvas.Leaders = _leaders;
             _georeferencedOverlays.Clear();
             _georeferencedOverlays.AddRange(doc.GeoreferencedOverlays ?? new List<GeoreferencedImageOverlay>());
             SyncGeoreferencedOverlaysToCanvases();
@@ -1371,7 +1391,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در باز کردن پروژه:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در باز کردن پروژه:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1383,7 +1403,7 @@ public partial class MainWindow : Window
     {
         if (!TryParseDouble(TxtUtmX.Text, out double x) || !TryParseDouble(TxtUtmY.Text, out double y))
         {
-            MessageBox.Show("لطفاً مقادیر عددی معتبر برای X و Y وارد کنید.", "ورودی نامعتبر", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("لطفاً مقادیر عددی معتبر برای X و Y وارد کنید.", "ورودی نامعتبر", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         var geo = CoordinateConverter.UtmToLatLon(x, y, ActiveUtmZone, ActiveIsNorthern);
@@ -1397,7 +1417,7 @@ public partial class MainWindow : Window
         if (!CoordinateConverter.TryParseGeoAngle(TxtLat.Text, out double lat) ||
             !CoordinateConverter.TryParseGeoAngle(TxtLon.Text, out double lon))
         {
-            MessageBox.Show("لطفاً عرض و طول جغرافیایی معتبر وارد کنید.", "ورودی نامعتبر", MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show("لطفاً عرض و طول جغرافیایی معتبر وارد کنید.", "ورودی نامعتبر", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         var utm = CoordinateConverter.LatLonToUtm(lat, lon, ActiveUtmZone);
@@ -1421,7 +1441,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            MessageBox.Show("ابتدا مختصات UTM یا Lat/Lon را وارد کنید.", "مختصات خالی", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show("ابتدا مختصات UTM یا Lat/Lon را وارد کنید.", "مختصات خالی", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         SatelliteMap.SetView(lat, lon, 18.0, raiseEvent: false);
@@ -1436,7 +1456,7 @@ public partial class MainWindow : Window
 
         if (hasUtm) { var geo = CoordinateConverter.UtmToLatLon(easting, northing, ActiveUtmZone, ActiveIsNorthern); lat = geo.Latitude; lon = geo.Longitude; }
         else if (hasGeo) { var utm = CoordinateConverter.LatLonToUtm(lat, lon, ActiveUtmZone); easting = utm.Easting; northing = utm.Northing; }
-        else { MessageBox.Show("لطفاً مختصات UTM یا Lat/Lon وارد کنید.", "ورودی ناقص", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        else { AppDialog.Show("لطفاً مختصات UTM یا Lat/Lon وارد کنید.", "ورودی ناقص", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
 
         AddSurveyPoint(easting, northing, lat, lon, TxtPointDesc.Text.Trim());
         TxtUtmX.Clear(); TxtUtmY.Clear(); TxtLat.Clear(); TxtLon.Clear(); TxtPointDesc.Clear(); TxtDmsPreview.Text = string.Empty;
@@ -1452,6 +1472,45 @@ public partial class MainWindow : Window
     {
         var utm = CoordinateConverter.LatLonToUtm(lat, lon, ActiveUtmZone);
         AddSurveyPoint(utm.Easting, utm.Northing, lat, lon, "ثبت از روی نقشه ماهواره‌ای");
+    }
+
+
+    private void Canvas_PointSelected(int index)
+    {
+        if (_isFeatureSelectionCleared || _activeFeature == null) return;
+        if (index < 0 || index >= _activeFeature.Points.Count) return;
+
+        CadCanvas.SelectedPointIndex = index;
+        SatelliteMap.SelectedPointIndex = index;
+        LstPoints.SelectedIndex = index;
+        LstPoints.ScrollIntoView(_activeFeature.Points[index]);
+        CadCanvas.InvalidateVisual();
+        SatelliteMap.InvalidateVisual();
+        TxtStatusMeasure.Text = $"نقطه {_activeFeature.Points[index].Label} انتخاب شد (برای حذف، دکمه حذف یا کلید Delete را بزنید).";
+    }
+
+    private void Canvas_EdgeMidpointInsertRequested(int edgeIndex, double easting, double northing)
+    {
+        if (_isFeatureSelectionCleared || _activeFeature == null || _activeFeature.IsLocked) return;
+        if (edgeIndex < 0 || edgeIndex >= _activeFeature.Points.Count) return;
+
+        RecordUndoSnapshot();
+        var geo = CoordinateConverter.UtmToLatLon(easting, northing, ActiveUtmZone, ActiveIsNorthern);
+        var newPt = new SurveyPoint
+        {
+            Easting = Math.Round(easting, 3),
+            Northing = Math.Round(northing, 3),
+            Latitude = geo.Latitude,
+            Longitude = geo.Longitude,
+            UtmZone = ActiveUtmZone,
+            IsNorthernHemisphere = ActiveIsNorthern
+        };
+        int insertAt = edgeIndex + 1;
+        _activeFeature.Points.Insert(insertAt, newPt);
+        GeometryCalculator.ReindexAndRelabel(_activeFeature.Points);
+        RecalculateAndRefresh(recalculateAllFeatures: false);
+        Canvas_PointSelected(insertAt);
+        TxtStatusMeasure.Text = $"نقطه جدید {_activeFeature.Points[insertAt].Label} روی ضلع انتخابی درج شد (Shift+کلیک روی ضلع).";
     }
 
     private void CadCanvas_PointDragged(int index, double wx, double wy)
@@ -1599,7 +1658,7 @@ public partial class MainWindow : Window
     private void BtnClearPoints_Click(object sender, RoutedEventArgs e)
     {
         if (ActivePoints.Count == 0) return;
-        if (MessageBox.Show($"آیا از پاک کردن تمام نقاط محدوده «{_activeFeature.Name}» مطمئن هستید؟", "تأیید", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+        if (AppDialog.Show($"آیا از پاک کردن تمام نقاط محدوده «{_activeFeature.Name}» مطمئن هستید؟", "تأیید", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
         {
             RecordUndoSnapshot();
             ActivePoints.Clear();
@@ -1625,7 +1684,7 @@ public partial class MainWindow : Window
             var parsed = ProjectIoService.ParseImportFile(dlg.FileName, ActiveUtmZone, ActiveIsNorthern);
             if (parsed.Count == 0)
             {
-                MessageBox.Show("هیچ محدوده یا نقطه معتبری در فایل یافت نشد.", "هشدار", MessageBoxButton.OK, MessageBoxImage.Warning);
+                AppDialog.Show("هیچ محدوده یا نقطه معتبری در فایل یافت نشد.", "هشدار", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -1666,7 +1725,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در ایمپورت فایل:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در ایمپورت فایل:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1676,14 +1735,14 @@ public partial class MainWindow : Window
         if (visible.Count == 0)
         {
             if (ActivePoints.Count > 0) return new List<SurveyFeature> { _activeFeature };
-            MessageBox.Show("ابتدا حداقل یک محدوده دارای نقطه وارد کنید.", "نقطه‌ای وجود ندارد", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show("ابتدا حداقل یک محدوده دارای نقطه وارد کنید.", "نقطه‌ای وجود ندارد", MessageBoxButton.OK, MessageBoxImage.Information);
             return null;
         }
 
         if (visible.Count == 1) return visible;
 
         var defaultResult = _appSettings.DefaultExportAllVisible ? MessageBoxResult.No : MessageBoxResult.Yes;
-        var ans = MessageBox.Show(
+        var ans = AppDialog.Show(
             $"در حال حاضر {visible.Count} محدوده روشن در پروژه وجود دارد.\nخروجی {formatName} چگونه ساخته شود؟\n\n• بله = فقط محدوده فعال ({_activeFeature.Name})\n• خیر = همه محدوده‌های روشن ({visible.Count} مورد)",
             $"انتخاب دامنه خروجی {formatName}", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, defaultResult);
 
@@ -1692,7 +1751,7 @@ public partial class MainWindow : Window
         {
             if (_activeFeature.Points.Count == 0)
             {
-                MessageBox.Show("محدوده فعال هیچ نقطه‌ای ندارد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
+                AppDialog.Show("محدوده فعال هیچ نقطه‌ای ندارد.", "خطا", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return null;
             }
             return new List<SurveyFeature> { _activeFeature };
@@ -1708,7 +1767,7 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog() == true)
         {
             ProjectIoService.ExportExcelFeatures(dlg.FileName, list, _printSettings, _appSettings.UseGroundMeasurements);
-            MessageBox.Show($"فایل اکسل ({list.Count} محدوده با مشخصات کامل) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show($"فایل اکسل ({list.Count} محدوده با مشخصات کامل) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 
@@ -1720,7 +1779,7 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog() == true)
         {
             ProjectIoService.ExportCsvFeatures(dlg.FileName, list);
-            MessageBox.Show($"فایل CSV ({list.Count} محدوده با مشخصات کامل) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show($"فایل CSV ({list.Count} محدوده با مشخصات کامل) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 
@@ -1732,7 +1791,7 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog() == true)
         {
             CadFileService.ExportFeaturesToDxf(dlg.FileName, list, _appSettings.UseGroundMeasurements, _dimensions, _pins);
-            MessageBox.Show($"فایل DXF (شامل {list.Count} محدوده، دایمنشن‌ها و پین‌ها) با موفقیت ساخته شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show($"فایل DXF (شامل {list.Count} محدوده، دایمنشن‌ها و پین‌ها) با موفقیت ساخته شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 
@@ -1744,7 +1803,7 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog() == true)
         {
             ProjectIoService.ExportFeaturesKmlOrKmz(dlg.FileName, list, _printSettings.ProjectTitle, _appSettings.UseGroundMeasurements, ActiveUtmZone, ActiveIsNorthern);
-            MessageBox.Show($"فایل Google Earth (شامل {list.Count} محدوده با رنگ و مشخصات کامل) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show($"فایل Google Earth (شامل {list.Count} محدوده با رنگ و مشخصات کامل) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 
@@ -1794,7 +1853,7 @@ public partial class MainWindow : Window
     {
         var win = new Window
         {
-            Title = "درباره برنامه — نگارستان کَد",
+            Title = "درباره برنامه — نگارستان کد",
             Width = 460, Height = 370, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this,
             FlowDirection = FlowDirection.RightToLeft, FontFamily = App.PersianFontFamily,
@@ -1809,8 +1868,8 @@ public partial class MainWindow : Window
             BorderBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248)), BorderThickness = new Thickness(1)
         };
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        stack.Children.Add(new TextBlock { Text = "نگارستان کَد (NegarestanCAD)", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248)), HorizontalAlignment = HorizontalAlignment.Center });
-        stack.Children.Add(new TextBlock { Text = "سامانه نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM — نسخه 1.7.0", FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 14) });
+        stack.Children.Add(new TextBlock { Text = "نگارستان کد (NegarestanCAD)", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248)), HorizontalAlignment = HorizontalAlignment.Center });
+        stack.Children.Add(new TextBlock { Text = "سامانه نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM — نسخه 1.8.0", FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 14) });
         stack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Color.FromRgb(51, 65, 85)), Margin = new Thickness(0, 0, 0, 12) });
         stack.Children.Add(new TextBlock { Text = "توسعه یافته توسط شهرداری بریس", FontSize = 14, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 5) });
         stack.Children.Add(new TextBlock { Text = "ایمان پرهیزکار", FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(167, 243, 208)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
@@ -1949,6 +2008,7 @@ public partial class MainWindow : Window
         if (mods == (ModifierKeys.Control | ModifierKeys.Shift))
         {
             if (e.Key == Key.S) { SaveProjectSmart(forceSaveAs: true); e.Handled = true; return; }
+            if (e.Key == Key.D9) { ToggleMiniCommandLine(); e.Handled = true; return; }
             if (e.Key == Key.Z && !inTextBox) { BtnRedo_Click(this, new RoutedEventArgs()); e.Handled = true; return; }
         }
         else if (mods == ModifierKeys.Control)
@@ -1997,6 +2057,9 @@ public partial class MainWindow : Window
                 if (e.Key == Key.D6) { SetToolMode(CanvasToolMode.Dimension); e.Handled = true; return; }
                 if (e.Key == Key.D7) { SetToolMode(CanvasToolMode.AddPin); e.Handled = true; return; }
                 if (e.Key == Key.D8) { SetToolMode(CanvasToolMode.LandUseInspector); e.Handled = true; return; }
+                if (e.Key == Key.F3) { ToggleOsnapMode(); e.Handled = true; return; }
+                if (e.Key == Key.F8) { ToggleOrthoMode(); e.Handled = true; return; }
+                if (e.Key == Key.F10) { TogglePolarTracking(); e.Handled = true; return; }
             }
         }
     }
@@ -2019,7 +2082,7 @@ public partial class MainWindow : Window
                 TxtQuickCoord.Text, ActiveUtmZone, ActiveIsNorthern,
                 out double easting, out double northing, out double lat, out double lon, out _))
         {
-            MessageBox.Show("فرمت صحیح را وارد کنید (جداکننده اسپیس یا کاما)؛ مثال:\n316715.368 2781695.808\n25.135843 61.188676",
+            AppDialog.Show("فرمت صحیح را وارد کنید (جداکننده اسپیس یا کاما)؛ مثال:\n316715.368 2781695.808\n25.135843 61.188676",
                 "ورودی نامعتبر", MessageBoxButton.OK, MessageBoxImage.Warning);
             TxtQuickCoord.SelectAll();
             return;
@@ -2267,7 +2330,7 @@ public partial class MainWindow : Window
         return null;
     }
 
-    #region قابلیت‌های نسخه 1.7.0 (مدیریت نقشه‌ها، پرده مقایسه DWG، آفلاین، داشبورد، چاپ گروهی، GIS، ویرایش/درگ دایمنشن و پین)
+    #region قابلیت‌های نسخه 1.8.0 (مدیریت نقشه‌ها، پرده مقایسه DWG، آفلاین، داشبورد، چاپ گروهی، GIS، ویرایش/درگ دایمنشن و پین)
 
     private void BtnManageMaps_Click(object sender, RoutedEventArgs e)
     {
@@ -2290,7 +2353,7 @@ public partial class MainWindow : Window
     {
         if (_cadModel == null)
         {
-            MessageBox.Show("برای استفاده از پرده مقایسه DWG روی ماهواره، ابتدا یک فایل DWG یا DXF باز کنید.",
+            AppDialog.Show("برای استفاده از پرده مقایسه DWG روی ماهواره، ابتدا یک فایل DWG یا DXF باز کنید.",
                 "فایل DWG بارگذاری نشده", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -2330,7 +2393,7 @@ public partial class MainWindow : Window
     {
         if (_features.All(f => f.Points.Count == 0))
         {
-            MessageBox.Show("هیچ محدوده‌ای با نقطه ثبت‌شده برای چاپ گروهی وجود ندارد.", "چاپ گروهی", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show("هیچ محدوده‌ای با نقطه ثبت‌شده برای چاپ گروهی وجود ندارد.", "چاپ گروهی", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         var win = new BatchPrintWindow(
@@ -2361,11 +2424,11 @@ public partial class MainWindow : Window
             else
                 GisExchangeService.ExportGeoJson(dlg.FileName, list, _appSettings.UseGroundMeasurements);
 
-            MessageBox.Show($"خروجی GIS ({list.Count} محدوده) با موفقیت ذخیره شد:\n{dlg.FileName}", "خروجی GIS", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show($"خروجی GIS ({list.Count} محدوده) با موفقیت ذخیره شد:\n{dlg.FileName}", "خروجی GIS", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"خطا در ساخت فایل GIS:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show($"خطا در ساخت فایل GIS:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 

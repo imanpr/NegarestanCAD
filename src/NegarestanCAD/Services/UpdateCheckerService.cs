@@ -12,11 +12,11 @@ public sealed record UpdateCheckResult(
     string DownloadPageUrl);
 
 /// <summary>
-/// سرویس بررسی خودکار انتشار نسخه جدید نگارستان کَد از مخزن رسمی گیت‌هاب
+/// سرویس بررسی خودکار انتشار نسخه جدید نگارستان کد از مخزن رسمی گیت‌هاب
 /// </summary>
 public static class UpdateCheckerService
 {
-    public const string CurrentAppVersion = "1.7.0";
+    public const string CurrentAppVersion = "1.8.0";
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/imanpr/NegarestanCAD/releases/latest";
     private const string OfficialPageUrl = "https://beris.ir/negarestancad";
 

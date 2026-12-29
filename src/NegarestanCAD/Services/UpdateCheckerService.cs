@@ -16,7 +16,7 @@ public sealed record UpdateCheckResult(
 /// </summary>
 public static class UpdateCheckerService
 {
-    public const string CurrentAppVersion = "1.8.0";
+    public const string CurrentAppVersion = "1.9.0";
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/imanpr/NegarestanCAD/releases/latest";
     private const string OfficialPageUrl = "https://beris.ir/negarestancad";
 

@@ -1,0 +1,413 @@
+<Window x:Class="NegarestanCAD.Views.V19SmartToolsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="جعبه ابزار هوشمند مهندسی و شهرداری — نگارستان کد v1.9.0"
+        Width="940" Height="690" MinWidth="820" MinHeight="600"
+        WindowStartupLocation="CenterOwner"
+        Background="#0F172A" Foreground="#F1F5F9"
+        FlowDirection="RightToLeft"
+        FontFamily="{StaticResource VazirmatnFont}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- هدر پنجره -->
+        <Border Grid.Row="0" Background="#1E293B" CornerRadius="8" Padding="12,9" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="TxtHeaderTitle" Grid.Column="0" Text="ابزارهای هوشمند نسخه ۱.۹.۰" FontSize="14" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TxtHeaderStats" Grid.Column="1" Text="" FontSize="11.5" Foreground="#34D399" VerticalAlignment="Center"/>
+            </Grid>
+        </Border>
+
+        <!-- تب‌های ۶گانه -->
+        <TabControl x:Name="MainTabs" Grid.Row="1" Background="#0F172A" BorderBrush="#334155">
+
+            <!-- تب ۱: حدود اربعه رسمی، عرض گذر و برآورد خسارت تعریض -->
+            <TabItem Header="📜 حدود اربعه و خسارت تعریض">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="10">
+                        <Border Background="#1E293B" CornerRadius="8" Padding="10" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="▪ تولید خودکار حدود اربعه ثبتی و تشخیص عرض گذر از روی DWG" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                                    <Button Grid.Column="1" Content="↻ تحلیل مجدد" Click="BtnRefreshLegal_Click" Padding="10,4"/>
+                                </Grid>
+
+                                <TextBlock x:Name="TxtDetectedStreetWidth" Text="" FontSize="11.5" Foreground="#34D399" FontWeight="SemiBold" Margin="0,0,0,6"/>
+
+                                <DataGrid x:Name="DgLegalSides" Height="130" AutoGenerateColumns="False" IsReadOnly="True"
+                                          HeadersVisibility="Column" GridLinesVisibility="Horizontal" Margin="0,0,0,8">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="جهت" Binding="{Binding DirectionName}" Width="80"/>
+                                        <DataGridTextColumn Header="طول کل (متر)" Binding="{Binding TotalLengthMeters, StringFormat=F2}" Width="100"/>
+                                        <DataGridTextColumn Header="عرض گذر تشخیصی (متر)" Binding="{Binding EstimatedStreetWidthMeters, StringFormat=0.#}" Width="145"/>
+                                        <DataGridTextColumn Header="شرح همسایه / معبر مجاور" Binding="{Binding NeighborDescription}" Width="*"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+
+                                <TextBlock Text="متن آماده رسمی حدود اربعه (قابل ویرایش و کپی در استعلام):" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,4"/>
+                                <TextBox x:Name="TxtLegalOfficialText" Height="95" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Padding="8,6" Margin="0,0,0,8"/>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="📋 کپی متن حدود اربعه" Click="BtnCopyLegalText_Click" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Margin="0,0,8,0"/>
+                                    <Button Content="💾 ذخیره در توضیحات پرونده" Click="BtnSaveLegalToNotes_Click" Style="{StaticResource SuccessButtonStyle}" Padding="12,5"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- برآورد ریالی خسارت تعریض و زمین معوض -->
+                        <Border Background="#1E293B" CornerRadius="8" Padding="10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="💰 برآورد ریالی خسارت تعریض و محاسبه مساحت زمین معوض (واحد املاک)" FontWeight="Bold" Foreground="#F59E0B" Margin="0,0,0,8"/>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                        <TextBlock Text="مساحت واقع در معبر (مترمربع):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtCompArea" Text="0" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                        <TextBlock Text="نرخ کارشناسی ملک (تومان/م²):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtCompRate" Text="5000000" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,8,0">
+                                        <TextBlock Text="نرخ زمین معوض (اختیاری - تومان/م²):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtCompReplaceRate" Text="4000000" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="3" Content="⚙ محاسبه" Click="BtnCalcComp_Click" Style="{StaticResource PrimaryButtonStyle}" VerticalAlignment="Bottom" Padding="14,5"/>
+                                </Grid>
+
+                                <TextBox x:Name="TxtCompResult" Height="90" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Padding="8,6" Margin="0,0,0,8"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="📋 کپی برآورد خسارت" Click="BtnCopyComp_Click" Padding="12,5"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- تب ۲: مقایسه سند با وضع موجود (ماده ۱۴۷ / ماده ۱۰۰) -->
+            <TabItem Header="⚖️ تطبیق سند با وضع موجود">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="#1E293B" CornerRadius="8" Padding="10" Margin="0,0,0,8" BorderBrush="#334155" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="175"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                <TextBlock Text="مساحت مندرج در سند (م²):" FontSize="11" Foreground="#94A3B8"/>
+                                <TextBox x:Name="TxtDeedArea" Text="" FlowDirection="LeftToRight"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                <TextBlock Text="طول اضلاع سند به ترتیب (اختیاری، با کاما جدا کنید مثلاً 17.5, 54, 34.2, 56):" FontSize="11" Foreground="#94A3B8"/>
+                                <TextBox x:Name="TxtDeedEdges" Text="" FlowDirection="LeftToRight"/>
+                            </StackPanel>
+                            <Button Grid.Column="2" Content="⚖️ مقایسه دقیق" Click="BtnCompareDeed_Click" Style="{StaticResource PrimaryButtonStyle}" VerticalAlignment="Bottom" Padding="14,5"/>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="1" Background="#1E293B" CornerRadius="6" Padding="10,7" Margin="0,0,0,8" BorderBrush="#334155" BorderThickness="1">
+                        <TextBlock x:Name="TxtDeedVerdict" Text="مساحت سند را وارد کرده و دکمه «مقایسه دقیق» را بزنید." FontSize="12" FontWeight="SemiBold" Foreground="#FDE047" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <DataGrid x:Name="DgDeedCompare" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="ضلع" Binding="{Binding EdgeName}" Width="90"/>
+                            <DataGridTextColumn Header="جهت" Binding="{Binding Direction}" Width="80"/>
+                            <DataGridTextColumn Header="طول وضع موجود (متر)" Binding="{Binding FieldLengthMeters, StringFormat=F2}" Width="140"/>
+                            <DataGridTextColumn Header="طول سند (متر)" Binding="{Binding DeedLengthMeters, StringFormat=F2}" Width="115"/>
+                            <DataGridTextColumn Header="اختلاف (متر)" Binding="{Binding DeltaMeters, StringFormat=+0.00;-0.00;0.00}" Width="105"/>
+                            <DataGridTextColumn Header="وضعیت تطبیق" Binding="{Binding StatusText}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="📋 کپی گزارش تطبیق سند" Click="BtnCopyDeedReport_Click" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Margin="0,0,8,0"/>
+                        <Button Content="💾 درج در توضیحات پرونده" Click="BtnSaveDeedToNotes_Click" Style="{StaticResource SuccessButtonStyle}" Padding="12,5"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- تب ۳: ایستگاه‌گذاری و متره مسیرهای عمرانی -->
+            <TabItem Header="🛣️ ایستگاه‌گذاری مسیر (0+000)">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="#1E293B" CornerRadius="8" Padding="10" Margin="0,0,0,8" BorderBrush="#334155" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                <TextBlock Text="فاصله بین ایستگاه‌ها (متر — مثلاً 20 یا 50):" FontSize="11" Foreground="#94A3B8"/>
+                                <TextBox x:Name="TxtStationInterval" Text="20" FlowDirection="LeftToRight"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                <TextBlock Text="عرض سواره/آسفالت جهت متره (متر):" FontSize="11" Foreground="#94A3B8"/>
+                                <TextBox x:Name="TxtRoadWidth" Text="12" FlowDirection="LeftToRight"/>
+                            </StackPanel>
+                            <Button Grid.Column="2" Content="⚙ تولید ایستگاه‌ها" Click="BtnGenerateStations_Click" Style="{StaticResource PrimaryButtonStyle}" VerticalAlignment="Bottom" Padding="14,5"/>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="1" Background="#1E293B" CornerRadius="6" Padding="10,7" Margin="0,0,0,8" BorderBrush="#334155" BorderThickness="1">
+                        <TextBlock x:Name="TxtStationSummary" Text="روی «تولید ایستگاه‌ها» کلیک کنید تا ایستگاه‌های مسیر و متره آسفالت/جدول محاسبه شود." FontSize="12" Foreground="#34D399" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <DataGrid x:Name="DgStations" Grid.Row="2" AutoGenerateColumns="False" IsReadOnly="True"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="45"/>
+                            <DataGridTextColumn Header="کیلومتراژ" Binding="{Binding StationCode}" Width="95"/>
+                            <DataGridTextColumn Header="طول تجمعی (متر)" Binding="{Binding CumulativeMeters, StringFormat=F2}" Width="115"/>
+                            <DataGridTextColumn Header="X شرقی (UTM)" Binding="{Binding Easting, StringFormat=F3}" Width="130"/>
+                            <DataGridTextColumn Header="Y شمالی (UTM)" Binding="{Binding Northing, StringFormat=F3}" Width="135"/>
+                            <DataGridTextColumn Header="آزیموت (°)" Binding="{Binding AzimuthDegrees, StringFormat=F1}" Width="85"/>
+                            <DataGridTextColumn Header="Lat / Lon" Binding="{Binding Latitude, StringFormat=F6}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="📐 خروجی اتوکد DXF (محور + تیک ایستگاه‌ها)" Click="BtnExportStationsDxf_Click" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Margin="0,0,8,0"/>
+                        <Button Content="📊 خروجی CSV ایستگاه‌ها" Click="BtnExportStationsCsv_Click" Style="{StaticResource SuccessButtonStyle}" Padding="12,5"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- تب ۴: کالیبراسیون DWG روی ماهواره و استخراج گروهی بلوک -->
+            <TabItem Header="🎯 کالیبراسیون DWG و استخراج بلوکی">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="10">
+                        <!-- کالیبراسیون ۲ نقطه‌ای / شیفت DWG -->
+                        <Border Background="#1E293B" CornerRadius="8" Padding="10" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="🎯 رفع شیفت و کالیبراسیون نقشه DWG روی تصویر ماهواره‌ای (۱ یا ۲ نقطه‌ای / Helmert 2D)" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                                <TextBlock Text="اگر نقشه DWG شما چند متر نسبت به ماهواره شیفت دارد، مختصات یک یا دو نقطه متناظر (یا ΔX و ΔY مستقیم) را وارد کنید:" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,8" TextWrapping="Wrap"/>
+
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                        <TextBlock Text="نقطه ۱ روی DWG (X):" FontSize="10.8" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtCalDwgX1" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,6,0">
+                                        <TextBlock Text="نقطه ۱ روی DWG (Y):" FontSize="10.8" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtCalDwgY1" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,6,0">
+                                        <TextBlock Text="مختصات واقعی ماهواره ۱ (X):" FontSize="10.8" Foreground="#34D399"/>
+                                        <TextBox x:Name="TxtCalSatX1" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3">
+                                        <TextBlock Text="مختصات واقعی ماهواره ۱ (Y):" FontSize="10.8" Foreground="#34D399"/>
+                                        <TextBox x:Name="TxtCalSatY1" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                        <TextBlock Text="نقطه ۲ DWG (اختیاری - X):" FontSize="10.8" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtCalDwgX2" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,6,0">
+                                        <TextBlock Text="نقطه ۲ DWG (اختیاری - Y):" FontSize="10.8" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtCalDwgY2" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,6,0">
+                                        <TextBlock Text="ماهواره ۲ (اختیاری - X):" FontSize="10.8" Foreground="#34D399"/>
+                                        <TextBox x:Name="TxtCalSatX2" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3">
+                                        <TextBlock Text="ماهواره ۲ (اختیاری - Y):" FontSize="10.8" Foreground="#34D399"/>
+                                        <TextBox x:Name="TxtCalSatY2" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <CheckBox x:Name="ChkCalAllowScale" Content="اعمال اصلاح مقیاس جزئی در تبدیل ۲ نقطه‌ای (Scale)" Foreground="#CBD5E1" Margin="0,0,0,8"/>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="✅ اعمال کالیبراسیون روی نقشه DWG" Click="BtnApplyCalibration_Click" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Margin="0,0,8,0"/>
+                                    <Button Content="↩ بازگردانی DWG به حالت اولیه" Click="BtnRevertCalibration_Click" Padding="12,5"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtCalStatus" Text="" FontSize="11.5" Foreground="#34D399" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- استخراج گروهی پلاک‌های یک بلوک از کادر فعلی DWG -->
+                        <Border Background="#1E293B" CornerRadius="8" Padding="10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="🏘️ استخراج گروهی تمام پلاک‌های بسته داخل کادر دید فعلی DWG (Batch Parcel Extraction)" FontWeight="Bold" Foreground="#F59E0B" Margin="0,0,0,6"/>
+                                <TextBlock Text="روی بلوک مورد نظر در نقشه DWG زوم کنید و محدوده مساحت پلاک‌ها را تعیین نمایید تا تمام قطعات به‌همراه شماره قطعه داخل‌شان یکجا استخراج شوند:" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,8" TextWrapping="Wrap"/>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                        <TextBlock Text="حداقل مساحت پلاک (م²):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtBlockMinArea" Text="40" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                        <TextBlock Text="حداکثر مساحت پلاک (م²):" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtBlockMaxArea" Text="5000" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,8,0">
+                                        <TextBlock Text="حداکثر تعداد استخراج:" FontSize="11" Foreground="#94A3B8"/>
+                                        <TextBox x:Name="TxtBlockMaxCount" Text="80" FlowDirection="LeftToRight"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="3" Content="✨ استخراج یکجای بلوک" Click="BtnExtractBlock_Click" Style="{StaticResource SuccessButtonStyle}" VerticalAlignment="Bottom" Padding="14,5"/>
+                                </Grid>
+
+                                <TextBlock x:Name="TxtBlockResult" Text="" FontSize="11.5" Foreground="#34D399" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- تب ۵: تاریخچه نسخه‌های هر ملک (Timeline) -->
+            <TabItem Header="🕒 تاریخچه نسخه‌های ملک">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="#1E293B" CornerRadius="8" Padding="10" Margin="0,0,0,8" BorderBrush="#334155" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtVersionLabel" Grid.Column="0" Text="وضعیت قبل از اصلاحی معبر" Margin="0,0,8,0"/>
+                            <Button Grid.Column="1" Content="📸 ثبت نسخه جدید در تاریخچه" Click="BtnSaveVersionSnapshot_Click" Style="{StaticResource PrimaryButtonStyle}" Padding="14,5"/>
+                        </Grid>
+                    </Border>
+
+                    <DataGrid x:Name="DgVersions" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="تاریخ ثبت" Binding="{Binding TimestampShamsi}" Width="140"/>
+                            <DataGridTextColumn Header="عنوان نسخه / مرحله پرونده" Binding="{Binding Label}" Width="*"/>
+                            <DataGridTextColumn Header="مساحت (م²)" Binding="{Binding AreaSqMeters, StringFormat=N2}" Width="115"/>
+                            <DataGridTextColumn Header="تعداد گوشه" Binding="{Binding PointCount}" Width="90"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="↩ بازیابی نسخه انتخاب‌شده روی محدوده فعلی" Click="BtnRestoreVersion_Click" Style="{StaticResource SuccessButtonStyle}" Padding="12,5" Margin="0,0,8,0"/>
+                        <Button Content="🗑️ حذف نسخه انتخاب‌شده" Click="BtnDeleteVersion_Click" Style="{StaticResource DangerButtonStyle}" Padding="12,5"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- تب ۶: QR بازدید میدانی و تبادل با سامانه شهریار -->
+            <TabItem Header="📱 QR بازدید و تبادل شهریار">
+                <Grid Margin="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="270"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- ستون راست: QR Code مسیریابی -->
+                    <Border Grid.Column="0" Background="#1E293B" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="📱 QR Code مسیریابی میدانی" FontWeight="Bold" Foreground="#38BDF8" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                            <ComboBox x:Name="CmbQrNavProvider" SelectedIndex="0" SelectionChanged="CmbQrNavProvider_SelectionChanged" Margin="0,0,0,10">
+                                <ComboBoxItem Content="گوگل مپ (Google Maps)"/>
+                                <ComboBoxItem Content="مسیریاب نشان (Neshan)"/>
+                                <ComboBoxItem Content="مسیریاب بلد (Balad)"/>
+                            </ComboBox>
+                            <Border Background="White" CornerRadius="8" Padding="8" HorizontalAlignment="Center" Margin="0,0,0,10">
+                                <Image x:Name="ImgQrCode" Width="190" Height="190" Stretch="Uniform"/>
+                            </Border>
+                            <TextBlock x:Name="TxtQrCoords" Text="" FontSize="10.5" Foreground="#94A3B8" HorizontalAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                            <Button Content="📋 کپی لینک مسیریابی" Click="BtnCopyNavLink_Click" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,0,6"/>
+                            <Button Content="💾 ذخیره تصویر QR (PNG)" Click="BtnSaveQrPng_Click"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ستون چپ: بسته تبادل استاندارد با سامانه شهریار -->
+                    <Border Grid.Column="2" Background="#1E293B" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="🏛️ بسته تبادل استاندارد با سامانه شهریار (پروانه ساختمانی و استعلام)" FontWeight="Bold" Foreground="#34D399" Margin="0,0,0,4"/>
+                            <TextBlock Grid.Row="1" Text="شامل مشخصات مالک، کد جام، مساحت خالص/اصلاحی، برِ معبر، عرض گذر، متن حدود اربعه و رئوس UTM:" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                            <TextBox x:Name="TxtShahryarJson" Grid.Row="2" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                                     FlowDirection="LeftToRight" FontFamily="Consolas" FontSize="11"
+                                     HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Padding="8"/>
+                            <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Content="💾 ذخیره فایل JSON شهریار" Click="BtnSaveShahryarJson_Click" Style="{StaticResource SuccessButtonStyle}" Padding="14,5" Margin="0,0,8,0"/>
+                                <Button Content="📋 کپی JSON در کلیپ‌بورد" Click="BtnCopyShahryarJson_Click" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- فوتر استاندارد Grid -->
+        <Grid Grid.Row="2" Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="نگارستان کد v1.9.0 — تمام خروجی‌های DXF به‌صورت خودکار روی محدوده زوم می‌شوند." FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Content="بستن" Click="BtnClose_Click" MinWidth="95" Padding="18,6"/>
+        </Grid>
+    </Grid>
+</Window>

@@ -724,6 +724,63 @@ public static class CadFileService
         }
     }
 
+    /// <summary>
+    /// تنظیم خودکار دوربین فعال اتوکد (*Active VPort) و محدوده Header ($EXTMIN/$EXTMAX/$LIMMIN/$LIMMAX)
+    /// تا فایل DXF بلافاصله هنگام باز شدن در AutoCAD روی محدوده طراحی زوم و مرکزچین باشد.
+    /// </summary>
+    public static void FitDocumentViewportToExtents(CadDocument doc, double minX, double minY, double maxX, double maxY)
+    {
+        if (doc == null || double.IsNaN(minX) || double.IsInfinity(minX) ||
+            double.IsNaN(maxX) || double.IsInfinity(maxX) || maxX < minX || maxY < minY)
+            return;
+
+        double width = Math.Max(maxX - minX, 2.0);
+        double height = Math.Max(maxY - minY, 2.0);
+        double centerX = (minX + maxX) * 0.5;
+        double centerY = (minY + maxY) * 0.5;
+
+        // حاشیه امن ۲۵٪ و لحاظ کردن نسبت عرض به ارتفاع صفحه اتوکد (~1.45) تا مسیرهای کشیده افقی هم کامل دیده شوند
+        double viewHeight = Math.Max(height * 1.25, (width / 1.45) * 1.25);
+        if (viewHeight < 5.0) viewHeight = 5.0;
+
+        double padX = Math.Max(width * 0.15, 1.0);
+        double padY = Math.Max(height * 0.15, 1.0);
+
+        VPort? activeVPort = doc.VPorts.FirstOrDefault(v =>
+            string.Equals(v.Name, VPort.DefaultName, StringComparison.OrdinalIgnoreCase));
+        if (activeVPort == null)
+        {
+            activeVPort = VPort.Default;
+            doc.VPorts.Add(activeVPort);
+        }
+        activeVPort.Center = new XY(centerX, centerY);
+        activeVPort.ViewHeight = viewHeight;
+
+        try
+        {
+            var header = doc.Header;
+            if (header != null)
+            {
+                var hType = header.GetType();
+                void TrySet(string propName, object val)
+                {
+                    var p = hType.GetProperty(propName);
+                    if (p != null && p.CanWrite && p.PropertyType.IsInstanceOfType(val))
+                        p.SetValue(header, val);
+                }
+                var extMin = new XYZ(minX - padX, minY - padY, 0);
+                var extMax = new XYZ(maxX + padX, maxY + padY, 0);
+                var limMin = new XY(minX - padX, minY - padY);
+                var limMax = new XY(maxX + padX, maxY + padY);
+                TrySet("ModelSpaceExtMin", extMin);
+                TrySet("ModelSpaceExtMax", extMax);
+                TrySet("ModelSpaceLimitsMin", limMin);
+                TrySet("ModelSpaceLimitsMax", limMax);
+            }
+        }
+        catch { }
+    }
+
     /// <summary>خروجی نقاط، محدوده، برچسب گوشه‌ها و طول اضلاع به فرمت استاندارد DXF برای باز کردن در اتوکد</summary>
     public static void ExportPointsToDxf(string filePath, IReadOnlyList<SurveyPoint> points, PolygonMetrics metrics, bool useGroundDistances)
     {
@@ -807,6 +864,15 @@ public static class CadFileService
                 InsertPoint = new XYZ(metrics.CentroidX, metrics.CentroidY, 0),
                 Height = textHeight * 0.9
             });
+        }
+
+        if (points.Count > 0)
+        {
+            double minX = points.Min(p => p.Easting) - textHeight * 2.0;
+            double maxX = points.Max(p => p.Easting) + textHeight * 2.0;
+            double minY = points.Min(p => p.Northing) - textHeight * 2.0;
+            double maxY = points.Max(p => p.Northing) + textHeight * 2.0;
+            FitDocumentViewportToExtents(doc, minX, minY, maxX, maxY);
         }
 
         DxfWriter.Write(filePath, doc, binary: false);
@@ -995,6 +1061,31 @@ public static class CadFileService
                 });
             }
         }
+
+        double extMinX = double.MaxValue, extMinY = double.MaxValue;
+        double extMaxX = double.MinValue, extMaxY = double.MinValue;
+        void ExpandBounds(double x, double y)
+        {
+            if (x < extMinX) extMinX = x;
+            if (x > extMaxX) extMaxX = x;
+            if (y < extMinY) extMinY = y;
+            if (y > extMaxY) extMaxY = y;
+        }
+        foreach (var feat in visible)
+        {
+            foreach (var pt in feat.Points) ExpandBounds(pt.Easting, pt.Northing);
+            foreach (var wp in feat.OffsetPolygon) ExpandBounds(wp.X, wp.Y);
+        }
+        if (dimensions != null)
+        {
+            foreach (var d in dimensions) { ExpandBounds(d.X1, d.Y1); ExpandBounds(d.X2, d.Y2); }
+        }
+        if (pins != null)
+        {
+            foreach (var pin in pins) ExpandBounds(pin.Easting, pin.Northing);
+        }
+        if (extMinX < double.MaxValue)
+            FitDocumentViewportToExtents(doc, extMinX - textHeight * 2.0, extMinY - textHeight * 2.0, extMaxX + textHeight * 2.0, extMaxY + textHeight * 2.0);
 
         DxfWriter.Write(filePath, doc, binary: false);
     }

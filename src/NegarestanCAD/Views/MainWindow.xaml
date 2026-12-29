@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctrl="clr-namespace:NegarestanCAD.Controls"
-        Title="نگارستان کد v1.8.0 — سامانه نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM | شهرداری بریس"
+        Title="نگارستان کد v1.9.0 — سامانه نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM | شهرداری بریس"
         Height="860" Width="1500" MinHeight="680" MinWidth="1120"
         WindowStartupLocation="CenterScreen"
         WindowState="Maximized"
@@ -12,6 +12,9 @@
         Foreground="{StaticResource TextPrimaryBrush}"
         Loaded="MainWindow_Loaded"
         Closing="MainWindow_Closing"
+        AllowDrop="True"
+        DragOver="MainWindow_DragOver"
+        Drop="MainWindow_Drop"
         PreviewKeyDown="Window_PreviewKeyDown">
     <Grid>
         <Grid.RowDefinitions>
@@ -21,7 +24,7 @@
         </Grid.RowDefinitions>
 
         <!-- نوار ابزار اصلی بالا (چیدمان بهینه ۲ ردیفه با منوهای کشویی) -->
-        <Border Grid.Row="0" Background="{StaticResource PanelBgBrush}" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="0,0,0,1" Padding="10,6">
+        <Border x:Name="TopToolbarBorder" Grid.Row="0" Background="{StaticResource PanelBgBrush}" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="0,0,0,1" Padding="10,6">
             <StackPanel>
                 <!-- ردیف اول: عملیات اصلی و منوهای دسته‌بندی‌شده -->
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,5">
@@ -98,8 +101,8 @@
         <!-- بدنه سه‌ستونه اصلی -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="415" MinWidth="355"/>
-                <ColumnDefinition Width="4"/>
+                <ColumnDefinition x:Name="ColRightPanel" Width="415" MinWidth="355"/>
+                <ColumnDefinition x:Name="ColRightSplitter" Width="4"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition x:Name="ColLeftSplitter" Width="4"/>
                 <ColumnDefinition x:Name="ColLeftPanel" Width="255" MinWidth="205"/>
@@ -142,6 +145,21 @@
                                         <ComboBoxItem Content="فقط قفل‌شده"/>
                                     </ComboBox>
                                 </Grid>
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Background="#10B981" CornerRadius="4" Padding="5,1" Margin="0,0,5,0" VerticalAlignment="Center">
+                                        <TextBlock Text="جدید" FontSize="9" FontWeight="Bold" Foreground="White"/>
+                                    </Border>
+                                    <ComboBox x:Name="CmbAreaFilter" Grid.Column="1" Height="25" FontSize="10.5" SelectedIndex="0" SelectionChanged="CmbAreaFilter_SelectionChanged" ToolTip="فیلتر سریع محدوده‌ها بر اساس بازه مساحت (از جمله مشمول ماده ۱۰۱)">
+                                        <ComboBoxItem Content="فیلتر مساحت: همه بازه‌ها"/>
+                                        <ComboBoxItem Content="کوچک (کمتر از ۲۰۰ مترمربع)"/>
+                                        <ComboBoxItem Content="متوسط (۲۰۰ تا ۵۰۰ مترمربع)"/>
+                                        <ComboBoxItem Content="بزرگ / مشمول ماده ۱۰۱ (بالای ۵۰۰ م²)"/>
+                                    </ComboBox>
+                                </Grid>
 
                                 <!-- کنترل سریع نمایش گروهی -->
                                 <Grid Margin="0,0,0,5">
@@ -157,12 +175,13 @@
                                     <Button Grid.Column="0" Content="همه روشن" Click="BtnAllFeaturesShow_Click" FontSize="10.5" Padding="4,2"/>
                                     <Button Grid.Column="2" Content="همه خاموش" Click="BtnAllFeaturesHide_Click" FontSize="10.5" Padding="4,2"/>
                                     <Button Grid.Column="4" Content="فقط فعال" Click="BtnOnlyActiveFeature_Click" FontSize="10.5" Padding="4,2"/>
-                                    <Button Grid.Column="6" x:Name="BtnUnselectFeature" Content="لغو انتخاب" Click="BtnUnselectFeature_Click" FontSize="10.5" Padding="4,2" ToolTip="خروج از حالت انتخاب محدوده بدون مخفی کردن پلاک‌ها (Esc)"/>
+                                    <Button Grid.Column="6" x:Name="BtnUnselectFeature" Content="لغو انتخاب" Click="BtnUnselectFeature_Click" FontSize="10.5" Padding="4,2" ToolTip="خروج موقت از حالت انتخاب محدوده بدون مخفی کردن پلاک‌ها"/>
                                 </Grid>
 
                                 <ListBox x:Name="LstFeatures" MaxHeight="145" Background="#0F172A" BorderBrush="#334155" Foreground="#F8FAFC"
                                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                          SelectionChanged="LstFeatures_SelectionChanged"
+                                         PreviewMouseLeftButtonUp="LstFeatures_PreviewMouseLeftButtonUp"
                                          MouseDoubleClick="LstFeatures_MouseDoubleClick"
                                          Margin="0,0,0,6">
                                     <ListBox.ItemTemplate>
@@ -600,7 +619,7 @@
         </Grid>
 
         <!-- نوار وضعیت پایین -->
-        <Border Grid.Row="2" Background="#0B1120" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="0,1,0,0" Padding="12,5">
+        <Border x:Name="BottomStatusBorder" Grid.Row="2" Background="#0B1120" BorderBrush="{StaticResource BorderBrushDark}" BorderThickness="0,1,0,0" Padding="12,5">
             <DockPanel>
                 <TextBlock x:Name="TxtStatusCoordsUtm" Text="UTM: X = 0.000 , Y = 0.000" FontSize="11.5" Foreground="#38BDF8" FlowDirection="LeftToRight" Margin="0,0,18,0"/>
                 <TextBlock x:Name="TxtStatusCoordsGeo" Text="Lat/Lon: 25.135843 , 61.188676" FontSize="11.5" Foreground="#A7F3D0" FlowDirection="LeftToRight" Margin="0,0,18,0"/>
@@ -608,5 +627,18 @@
                 <TextBlock x:Name="TxtStatusMeasure" Text="" FontSize="11.5" Foreground="#4ADE80" DockPanel.Dock="Left" HorizontalAlignment="Left"/>
             </DockPanel>
         </Border>
+        <!-- نوار راهنمای نقشه موضوعی (Thematic Legend - v1.9.0) -->
+        <Border x:Name="ThematicLegendBar" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Top" HorizontalAlignment="Center"
+                Margin="0,8,0,0" Background="#E61E293B" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="16" Padding="14,5">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="TxtThematicLegend" Text="" FontSize="11.2" Foreground="#F8FAFC" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <Button Content="✕ عادی" Click="BtnCloseThematicLegend_Click" Padding="7,2" FontSize="10.5"/>
+            </StackPanel>
+        </Border>
+
+        <!-- دکمه شناور خروج از حالت جلسه و ارائه تمام‌صفحه (F11 - v1.9.0) -->
+        <Button x:Name="BtnExitPresentationMode" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Top" HorizontalAlignment="Left"
+                Margin="14,12,0,0" Content="🖥️ خروج از حالت ارائه (F11)" Click="BtnExitPresentationMode_Click"
+                Style="{StaticResource PrimaryButtonStyle}" Padding="12,6" FontSize="11.5"/>
     </Grid>
 </Window>

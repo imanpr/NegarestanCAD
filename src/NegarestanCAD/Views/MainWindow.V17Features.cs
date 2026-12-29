@@ -173,6 +173,7 @@ public partial class MainWindow
             RecordUndoSnapshot();
             foreach (var f in win.FetchedVectorFeatures)
                 _features.Add(f);
+            _isFeatureSelectionCleared = false;
             _activeFeature = win.FetchedVectorFeatures[0];
             RefreshFeatureFilter();
             LstFeatures.SelectedItem = _activeFeature;
@@ -188,6 +189,7 @@ public partial class MainWindow
                 _features.Add(f);
             if (_features.Count == 0)
                 _features.Add(new SurveyFeature { Name = "محدوده 1", ColorHex = SurveyFeature.PickPaletteColor(0) });
+            _isFeatureSelectionCleared = false;
             _activeFeature = _features[0];
             RefreshFeatureFilter();
             LstFeatures.SelectedItem = _activeFeature;
@@ -237,6 +239,7 @@ public partial class MainWindow
             if (!changed) RecordUndoSnapshot();
             foreach (var nf in win.NewFeaturesToAdd)
                 _features.Add(nf);
+            _isFeatureSelectionCleared = false;
             _activeFeature = win.NewFeaturesToAdd[^1];
             changed = true;
         }
@@ -349,6 +352,7 @@ public partial class MainWindow
         {
             _win.RecordUndoSnapshot();
             _win._features.Add(feature);
+            _win._isFeatureSelectionCleared = false;
             _win._activeFeature = feature;
             _win.RefreshFeatureFilter();
             _win.LstFeatures.SelectedItem = feature;
@@ -450,11 +454,24 @@ public partial class MainWindow
     
     private bool EnsureFeatureEditable()
     {
-        if (_isFeatureSelectionCleared)
+        if (_isFeatureSelectionCleared && LstFeatures.SelectedItem is SurveyFeature visSelected)
         {
-            AppDialog.Show("هیچ محدوده‌ای در حالت انتخاب نیست. لطفاً ابتدا یک محدوده را از لیست انتخاب کنید یا محدوده جدید بسازید.",
-                "بدون محدوده فعال", MessageBoxButton.OK, MessageBoxImage.Information);
-            return false;
+            SetActiveFeature(visSelected, recalculate: false);
+        }
+        if (_isFeatureSelectionCleared || _activeFeature == null)
+        {
+            var fallback = (_activeFeature != null && _features.Contains(_activeFeature))
+                ? _activeFeature
+                : _features.FirstOrDefault();
+            if (fallback != null)
+            {
+                SetActiveFeature(fallback, recalculate: false);
+                TxtStatusMeasure.Text = $"✓ محدوده «{fallback.Name}» به‌صورت خودکار فعال شد.";
+            }
+            else
+            {
+                CreateNewFeature(focusNameBox: false);
+            }
         }
         if (_activeFeature.IsLocked)
         {
@@ -568,12 +585,8 @@ public partial class MainWindow
         _printSettings.PlotMinY = minY;
         _printSettings.PlotMaxX = maxX;
         _printSettings.PlotMaxY = maxY;
-        _printSettings.UseGroundArea = _appSettings.UseGroundMeasurements;
+        SyncPrintSettingsFromAppSettings(_printSettings);
         _printSettings.SatelliteProvider = SatelliteMap.Provider;
-        if (string.IsNullOrWhiteSpace(_printSettings.EngineerOrCompany) && !string.IsNullOrWhiteSpace(_appSettings.DefaultOrganizationName))
-            _printSettings.EngineerOrCompany = _appSettings.DefaultOrganizationName;
-        if (string.IsNullOrWhiteSpace(_printSettings.LogoPath) && !string.IsNullOrWhiteSpace(_appSettings.DefaultLogoPath))
-            _printSettings.LogoPath = _appSettings.DefaultLogoPath;
         if (_cadModel == null && _printSettings.MapMode != PrintMapMode.SatelliteOnly)
             _printSettings.MapMode = PrintMapMode.SatelliteOnly;
 
@@ -875,6 +888,30 @@ public partial class MainWindow
         return mi;
     }
 
+    private static MenuItem MakeNewBadgeDropdownItem(string header, Action onClick, bool isChecked = false)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        sp.Children.Add(new TextBlock { Text = header, VerticalAlignment = VerticalAlignment.Center });
+        var badge = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(16, 185, 129)),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(5, 1, 5, 1),
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = "جدید", FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = Brushes.White }
+        };
+        sp.Children.Add(badge);
+        var mi = new MenuItem { Header = sp };
+        if (isChecked)
+        {
+            mi.IsCheckable = true;
+            mi.IsChecked = true;
+        }
+        mi.Click += (_, _) => onClick();
+        return mi;
+    }
+
     private void BtnMenuProject_Click(object sender, RoutedEventArgs e)
     {
         var menu = CreateToolbarDropdown(BtnMenuProject);
@@ -884,6 +921,7 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         menu.Items.Add(MakeDropdownItem("🕘 پروژه‌ها و فایل‌های اخیر...", () => BtnRecentProjects_Click(this, new RoutedEventArgs())));
         menu.Items.Add(MakeDropdownItem("📦 بایگانی، مقایسه پروژه و بسته قابل حمل (.ngpack)", () => BtnArchiveTools_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeNewBadgeDropdownItem("🔎 جستجوی سراسری در آرشیو کل پروژه‌ها (.cadproj)", () => OpenV19ProTools(6)));
         menu.IsOpen = true;
     }
 
@@ -896,6 +934,9 @@ public partial class MainWindow
         menu.Items.Add(MakeDropdownItem("📷 ورود عکس‌های میدانی GPS (EXIF GeoPhotos)", () => BtnImportGeoPhotos_Click(this, new RoutedEventArgs())));
         menu.Items.Add(new Separator());
         menu.Items.Add(MakeDropdownItem("📋 پیست مختصات یا لینک گوگل‌مپ (Ctrl+V)", () => BtnPasteCoords_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeNewBadgeDropdownItem("✨ پیست هوشمند مختصات از متن واتساپ / ایتا", () => OpenV19ProTools(3)));
+        menu.Items.Add(MakeNewBadgeDropdownItem("📡 ورود کدبرداری توتال‌استیشن (Code-to-Line)", () => OpenV19ProTools(5)));
+        menu.Items.Add(MakeNewBadgeDropdownItem("📏 ترسیم دقیق از روی متراژ دستی و قطر (Tape Survey)", () => OpenV19ProTools(6)));
         menu.IsOpen = true;
     }
 
@@ -909,7 +950,12 @@ public partial class MainWindow
         menu.Items.Add(MakeDropdownItem("🌍 خروجی گوگل ارث (KML / KMZ)", () => BtnExportKml_Click(this, new RoutedEventArgs())));
         menu.Items.Add(MakeDropdownItem("🗺️ خروجی استاندارد GIS (GeoJSON / Shapefile)", () => BtnExportGis_Click(this, new RoutedEventArgs())));
         menu.Items.Add(new Separator());
+        menu.Items.Add(MakeDropdownItem("📱 QR بازدید میدانی و بسته تبادل سامانه شهریار (JSON)", () => BtnQrAndShahryar_Click(this, new RoutedEventArgs())));
         menu.Items.Add(MakeDropdownItem("🌐 نقشه تعاملی HTML موبایل، اکسل مدیریتی، Stakeout و .ngpack", () => BtnArchiveTools_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeNewBadgeDropdownItem("🖼️ خروجی کروکی تمیز تک‌پلاک (PNG شفاف / SVG)", () => OpenV19ProTools(5)));
+        menu.Items.Add(MakeNewBadgeDropdownItem("📊 جدول اکسل تجمیعی تعریض محور (با SUM)", () => OpenV19ProTools(5)));
+        menu.Items.Add(MakeNewBadgeDropdownItem("🏆 کارت خلاصه مدیریتی پروژه (PNG برای شهردار/شورا)", () => OpenV19ProTools(5)));
         menu.IsOpen = true;
     }
 
@@ -923,6 +969,8 @@ public partial class MainWindow
         menu.Items.Add(MakeDropdownItem("📄 صدور برگه رسمی دستور نقشه (Word .docx)", () => BtnExportDastoorNaghshe_Click(this, new RoutedEventArgs())));
         menu.Items.Add(MakeDropdownItem("📝 صدور فرم گزارش بازدید کارشناس و بر و کف (Word .docx)", () => BtnExportInspectionForm_Click(this, new RoutedEventArgs())));
         menu.Items.Add(MakeDropdownItem("📝 فرم آماده Word پاسخ استعلام کاربری و وضعیت تعریض", () => BtnExportLandUseInquiry_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeNewBadgeDropdownItem("⚖️ برگه رسمی مقایسه «قبل و بعد» کنار هم (PNG)", () => OpenV19ProTools(7)));
         menu.IsOpen = true;
     }
 
@@ -937,6 +985,18 @@ public partial class MainWindow
         menu.Items.Add(MakeDropdownItem("🛡️ کنترل کیفیت و خطایابی نقاط UTM محدوده (QA)", () => BtnGeometryQaCheck_Click(this, new RoutedEventArgs())));
         menu.Items.Add(MakeDropdownItem("⚖️ پرونده ماده ۱۰۰، سوابق بازدید و ماشین‌حساب عوارض", () => BtnCaseManagement_Click(this, new RoutedEventArgs())));
         menu.Items.Add(MakeDropdownItem("⛰️ تحلیل ارتفاع DEM، شیب و پروفیل طولی", () => BtnElevationProfile_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeDropdownItem("📜 تولید خودکار حدود اربعه، عرض گذر و خسارت تعریض", () => BtnLegalBoundaries_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("⚖️ تطبیق سند با وضع موجود (ماده ۱۴۷ / کمیسیون ماده ۱۰۰)", () => BtnDeedCompare_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("🛣️ ایستگاه‌گذاری و متره مسیرهای عمرانی (0+000)", () => BtnRoadStationing_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("🕒 تاریخچه نسخه‌های ملک (Parcel Timeline)", () => BtnParcelTimeline_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeNewBadgeDropdownItem("✂️ پخ ۴۵° نبش، استانداردسازی NW و تشخیص پلاک تکراری", () => OpenV19ProTools(0)));
+        menu.Items.Add(MakeNewBadgeDropdownItem("📐 تفکیک گروهی خودکار زمین به N قطعه مساوی", () => OpenV19ProTools(7)));
+        menu.Items.Add(MakeNewBadgeDropdownItem("⚖️ ماشین‌حساب تفکیک ماده ۱۰۱ و برآورد خاکبرداری", () => OpenV19ProTools(1)));
+        menu.Items.Add(MakeNewBadgeDropdownItem("🌊 کنترل حریم قانونی (۶۰متر دریا) و مشاور خورشید", () => OpenV19ProTools(2)));
+        menu.Items.Add(MakeNewBadgeDropdownItem("📝 بانک جملات آماده کارشناسی و اداری", () => OpenV19ProTools(3)));
+        menu.Items.Add(MakeNewBadgeDropdownItem("🚗 بهینه‌ساز مسیر بازدید میدانی و مقایسه بصری تاریخچه", () => OpenV19ProTools(4)));
         menu.Items.Add(new Separator());
         menu.Items.Add(MakeDropdownItem("📊 داشبورد آماری مساحت‌ها و کاربری‌ها", () => BtnDashboard_Click(this, new RoutedEventArgs())));
         menu.IsOpen = true;
@@ -968,6 +1028,13 @@ public partial class MainWindow
         menu.Items.Add(MakeDropdownItem("👁️‍🗨️ خاموش کردن لایه با کلیک روی نقشه (LAYOFF)", () => BtnToolLayerOff_Click(this, new RoutedEventArgs()), CadCanvas.ToolMode == CanvasToolMode.LayerOff));
         menu.Items.Add(MakeDropdownItem("🎯 ایزوله کردن لایه با کلیک روی نقشه (LAYISO)", () => BtnToolLayerIsolate_Click(this, new RoutedEventArgs()), CadCanvas.ToolMode == CanvasToolMode.LayerIsolate));
         menu.Items.Add(MakeDropdownItem("👁️ نمایش مجدد همه لایه‌های DWG (LAYON)", () => BtnLayerAllOn_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeDropdownItem("🎯 کالیبراسیون DWG روی ماهواره و استخراج گروهی بلوک", () => BtnDwgCalibrationAndBlock_Click(this, new RoutedEventArgs())));
+        menu.Items.Add(MakeNewBadgeDropdownItem("📐 مقایسه دو نقشه DWG همزمان روی بوم (لایه نارنجی)", BtnCompareSecondDwg_Click, CadCanvas.HasComparisonCadModel));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeDropdownItem("🎨 نقشه موضوعی: رنگ‌بندی بر اساس کاربری", () => SetThematicColorMode(_thematicMode == ThematicColorMode.ByLandUse ? ThematicColorMode.DefaultManual : ThematicColorMode.ByLandUse), _thematicMode == ThematicColorMode.ByLandUse));
+        menu.Items.Add(MakeDropdownItem("🏷️ نقشه موضوعی: رنگ‌بندی بر اساس وضعیت پرونده", () => SetThematicColorMode(_thematicMode == ThematicColorMode.ByCaseStatus ? ThematicColorMode.DefaultManual : ThematicColorMode.ByCaseStatus), _thematicMode == ThematicColorMode.ByCaseStatus));
+        menu.Items.Add(MakeDropdownItem("🖥️ حالت جلسه و ارائه تمام‌صفحه (F11)", TogglePresentationMode, _isPresentationMode));
+        menu.Items.Add(new Separator());
         menu.Items.Add(MakeDropdownItem("⌘ نمایش/مخفی‌سازی خط فرمان اتوکد (Ctrl+9)", ToggleMiniCommandLine, MiniCommandBar.Visibility == Visibility.Visible));
         menu.IsOpen = true;
     }
@@ -1125,6 +1192,9 @@ public partial class MainWindow
             return nf;
         }
 
+        if (win.SelectedApplyMode != EncroachmentApplyMode.ReportOnly)
+            AutoSnapshotFeature(_activeFeature, "پیش از اعمال برش اصلاحی معبر");
+
         switch (win.SelectedApplyMode)
         {
             case EncroachmentApplyMode.ReportOnly:
@@ -1174,6 +1244,7 @@ public partial class MainWindow
         if (AppDialog.Show(msg, "هشدار کنترل کیفیت هندسی (QA)", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
         {
             RecordUndoSnapshot();
+            AutoSnapshotFeature(_activeFeature, "پیش از اصلاح خودکار هندسه (QA)");
             if (GeometryAnalysisService.AutoFixGeometry(_activeFeature))
             {
                 RecalculateAndRefresh(recalculateAllFeatures: false);
@@ -1199,11 +1270,7 @@ public partial class MainWindow
         if (dlg.ShowDialog() != true) return;
         try
         {
-            var settings = new PrintSettings
-            {
-                EngineerOrCompany = _appSettings.DefaultOrganizationName,
-                UseGroundArea = _appSettings.UseGroundMeasurements
-            };
+            var settings = BuildSyncedPrintSettings();
             WordReportService.ExportDastoorNaghsheDocx(dlg.FileName, _activeFeature, settings, _appSettings.UsePersianDigits, _cadModel, _features);
             AppDialog.Show("برگه رسمی دستور نقشه با موفقیت در قالب Word ذخیره شد.", "خروجی موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
@@ -1229,11 +1296,7 @@ public partial class MainWindow
         if (dlg.ShowDialog() != true) return;
         try
         {
-            var settings = new PrintSettings
-            {
-                EngineerOrCompany = _appSettings.DefaultOrganizationName,
-                UseGroundArea = _appSettings.UseGroundMeasurements
-            };
+            var settings = BuildSyncedPrintSettings();
             WordReportService.ExportInspectionFormDocx(dlg.FileName, _activeFeature, settings, _appSettings.UsePersianDigits, _cadModel, _features);
             AppDialog.Show("فرم رسمی گزارش بازدید کارشناس با موفقیت در قالب Word ذخیره شد.", "خروجی موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }

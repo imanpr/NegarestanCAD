@@ -1186,7 +1186,7 @@ public class SatelliteMapControl : FrameworkElement
                     }
                 }
                 geo.Freeze();
-                dc.DrawGeometry(redFill, redPen, geo);
+                dc.DrawGeometry(redFill, null, geo);
 
                 var cg = CoordinateConverter.UtmToLatLon(ov.CentroidX, ov.CentroidY, ActiveUtmZone, ActiveIsNorthern);
                 DrawBadge(dc, GeoToScreen(cg.Latitude, cg.Longitude),

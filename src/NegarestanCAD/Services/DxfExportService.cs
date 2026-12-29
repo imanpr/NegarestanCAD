@@ -201,6 +201,30 @@ public static class DxfExportService
             }
         }
 
+        double extMinX = minX, extMaxX = Math.Max(maxX, tblX + totalW);
+        double extMinY = Math.Min(minY, botY), extMaxY = Math.Max(maxY, tblTopY);
+        if (buildingFootprint != null)
+        {
+            foreach (var wp in buildingFootprint)
+            {
+                if (wp.X < extMinX) extMinX = wp.X;
+                if (wp.X > extMaxX) extMaxX = wp.X;
+                if (wp.Y < extMinY) extMinY = wp.Y;
+                if (wp.Y > extMaxY) extMaxY = wp.Y;
+            }
+        }
+        if (leaders != null)
+        {
+            foreach (var ld in leaders)
+            {
+                extMinX = Math.Min(extMinX, Math.Min(ld.TargetX, ld.LabelX));
+                extMaxX = Math.Max(extMaxX, Math.Max(ld.TargetX, ld.LabelX));
+                extMinY = Math.Min(extMinY, Math.Min(ld.TargetY, ld.LabelY));
+                extMaxY = Math.Max(extMaxY, Math.Max(ld.TargetY, ld.LabelY));
+            }
+        }
+        CadFileService.FitDocumentViewportToExtents(doc, extMinX - txtH * 2.0, extMinY - txtH * 2.0, extMaxX + txtH * 2.0, extMaxY + txtH * 2.0);
+
         DxfWriter.Write(filePath, doc, false);
     }
 }

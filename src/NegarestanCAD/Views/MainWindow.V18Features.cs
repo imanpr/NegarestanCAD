@@ -94,6 +94,8 @@ public partial class MainWindow
             menu.Items.Add(MakeDropdownItem("📐 ابزارهای اتوکد (تجمیع، تفریق، چرخش، تنظیم مساحت)", () => OpenAdvancedToolsWindow(2)));
             menu.Items.Add(MakeDropdownItem("📄 خروجی شیت استاندارد DXF (شمیم + جدول UTM)", () => BtnExportShamimDxf_Click(this, new RoutedEventArgs())));
             menu.Items.Add(MakeDropdownItem("📝 فرم Word پاسخ استعلام کاربری و وضعیت تعریض", () => BtnExportLandUseInquiry_Click(this, new RoutedEventArgs())));
+            menu.Items.Add(MakeDropdownItem("📜 حدود اربعه رسمی، عرض گذر و تطبیق سند", () => BtnLegalBoundaries_Click(this, new RoutedEventArgs())));
+            menu.Items.Add(MakeDropdownItem("📱 QR بازدید میدانی و بسته شهریار", () => BtnQrAndShahryar_Click(this, new RoutedEventArgs())));
             menu.Items.Add(new Separator());
         }
 
@@ -506,9 +508,16 @@ public partial class MainWindow
             case "ID":
                 TxtStatusMeasure.Text = $"ℹ️ مختصات فعلی در نوار وضعیت نمایش داده می‌شود. برای کپی کد جام روی نقشه راست‌کلیک کنید.";
                 break;
+            case "LEGAL": BtnLegalBoundaries_Click(this, new RoutedEventArgs()); break;
+            case "DEEDCHECK": BtnDeedCompare_Click(this, new RoutedEventArgs()); break;
+            case "STATION": case "CHAINAGE": BtnRoadStationing_Click(this, new RoutedEventArgs()); break;
+            case "CALIBRATE": case "BLOCK": BtnDwgCalibrationAndBlock_Click(this, new RoutedEventArgs()); break;
+            case "HISTORY": case "TIMELINE": BtnParcelTimeline_Click(this, new RoutedEventArgs()); break;
+            case "QR": case "SHAHRYAR": BtnQrAndShahryar_Click(this, new RoutedEventArgs()); break;
+            case "PRESENT": case "F11": TogglePresentationMode(); break;
             case "HELP": case "?":
                 AppDialog.Show(
-                    "دستورات خط فرمان سریع نگارستان کد v1.8.0:\n\n" +
+                    "دستورات خط فرمان سریع نگارستان کد v1.9.0:\n\n" +
                     "• BO : استخراج خودکار مرز قطعه با یک کلیک داخل DWG\n" +
                     "• L / PL : ثبت نقطه | @20<90 : نقطه با طول ۲۰ متر و زاویه ۹۰° | @10,5 : نسبی\n" +
                     "• DI : فاصله‌سنجی سریع | AA : مساحت‌سنجی سریع موقت\n" +
@@ -569,11 +578,7 @@ public partial class MainWindow
         if (dlg.ShowDialog() != true) return;
         try
         {
-            var settings = new PrintSettings
-            {
-                EngineerOrCompany = _appSettings.DefaultOrganizationName,
-                UseGroundArea = _appSettings.UseGroundMeasurements
-            };
+            var settings = BuildSyncedPrintSettings();
             WordReportService.ExportLandUseInquiryDocx(dlg.FileName, _activeFeature, settings, _appSettings.UsePersianDigits, _cadModel, _features);
             AppDialog.Show("فرم رسمی پاسخ استعلام کاربری و وضعیت تعریض با موفقیت در قالب Word ذخیره شد.", "خروجی موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }

@@ -1,0 +1,415 @@
+<Window x:Class="NegarestanCAD.Views.V19ProToolsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="جعبه ابزار مهندسی و شهرسازی پیشرفته — نگارستان کد v1.9.0"
+        Height="690" Width="960" MinHeight="580" MinWidth="820"
+        WindowStartupLocation="CenterOwner"
+        FlowDirection="RightToLeft"
+        Background="#0F172A" Foreground="#F8FAFC"
+        FontFamily="{StaticResource VazirmatnFont}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- هدر -->
+        <Border Grid.Row="0" Background="#1E293B" CornerRadius="10" Padding="14,10" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="✨ مجموعه ابزارهای مهندسی، شهرسازی و اداری پیشرفته" FontSize="15.5" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                    <Border Background="#10B981" CornerRadius="5" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="جدید" FontSize="10.5" FontWeight="Bold" Foreground="White"/>
+                    </Border>
+                </StackPanel>
+                <TextBlock x:Name="TxtActiveParcelHeader" Text="" FontSize="12" Foreground="#CBD5E1" DockPanel.Dock="Left" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+
+        <!-- تب‌های ابزار -->
+        <TabControl x:Name="MainTabs" Grid.Row="1" Background="#1E293B" BorderBrush="#334155" Foreground="#F8FAFC">
+
+            <!-- تب 0: پخ نبش، استانداردسازی NW و تشخیص تکراری -->
+            <TabItem Header="✂️ پخ نبش و هندسه">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                    <StackPanel>
+                        <!-- کارت ۱: برش پخ ۴۵ درجه -->
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="📐 برش پخ ۴۵ درجه نبش معابر (Corner Chamfer)" FontWeight="Bold" FontSize="13" Foreground="#38BDF8"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <TextBlock Text="انتخاب گوشه نبش:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <ComboBox x:Name="CmbChamferVertex" Width="160" Margin="0,0,14,0"/>
+                                    <TextBlock Text="طول پخ از نبش (متر):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtChamferLength" Text="3.0" Width="80" Margin="0,0,12,0"/>
+                                    <Button Content="✂️ اعمال پخ روی محدوده فعال" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Click="BtnApplyChamfer_Click"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="TxtChamferResult" Text="گوشه موردنظر و طول پخ (معمولاً ۲ تا ۵ متر) را انتخاب کنید." FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- کارت ۲: استانداردسازی گوشه‌ها -->
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="🧭 استانداردسازی یک‌کلیک گوشه‌ها (ساعتگرد از شمال‌غربی NW)" FontWeight="Bold" FontSize="13" Foreground="#38BDF8"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <WrapPanel>
+                                    <CheckBox x:Name="ChkStdUsePPrefix" Content="نام‌گذاری به صورت P1, P2, P3... (خاموش = A, B, C...)" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                    <Button Content="🧭 مرتب‌سازی ساعتگرد از شمال‌غربی" Style="{StaticResource SuccessButtonStyle}" Padding="12,5" Click="BtnStandardizeNW_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- کارت ۳: تشخیص پلاک تکراری -->
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="🔍 تشخیص خودکار پلاک‌های تکراری یا همپوشانی بالای ۸۰٪" FontWeight="Bold" FontSize="13" Foreground="#F59E0B"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <Button Content="🔎 اسکن کامل پروژه برای یافتن پلاک تکراری" HorizontalAlignment="Right" Padding="12,5" Margin="0,0,0,8" Click="BtnScanDuplicates_Click"/>
+                                <TextBox x:Name="TxtDuplicatesReport" Height="110" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="#1E293B" Foreground="#E2E8F0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- تب 1: ماده ۱۰۱ و خاکبرداری -->
+            <TabItem Header="⚖️ ماده ۱۰۱ و خاکبرداری">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                    <StackPanel>
+                        <!-- ماشین‌حساب ماده ۱۰۱ -->
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="⚖️ ماشین‌حساب قدرالسهم تفکیک (ماده ۱۰۱ قانون شهرداری‌ها)" FontWeight="Bold" FontSize="13" Foreground="#38BDF8"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <TextBlock Text="مساحت کل (m²):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtArt101Area" Width="95" Margin="0,0,12,0"/>
+                                    <TextBlock Text="سهم شوارع (حداکثر ۲۵٪):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtArt101Passage" Text="25" Width="55" Margin="0,0,12,0"/>
+                                    <TextBlock Text="سهم خدمات (حداکثر ۲۵٪):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtArt101Service" Text="18.75" Width="55" Margin="0,0,12,0"/>
+                                    <Button Content="🧮 محاسبه" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Click="BtnCalcArt101_Click"/>
+                                </WrapPanel>
+                                <TextBox x:Name="TxtArt101Result" Height="115" IsReadOnly="True" TextWrapping="Wrap" Background="#1E293B" Foreground="#E2E8F0" Margin="0,0,0,6"/>
+                                <Button Content="📋 کپی متن قانونی ماده ۱۰۱" HorizontalAlignment="Right" Padding="10,4" Click="BtnCopyArt101_Click"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- برآورد خاکبرداری -->
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="🚜 برآورد حجم خاکبرداری، سازه نگهبان و تعداد کامیون" FontWeight="Bold" FontSize="13" Foreground="#F59E0B"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <TextBlock Text="عمق گود (متر):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtExcDepth" Text="3.5" Width="65" Margin="0,0,12,0"/>
+                                    <TextBlock Text="ضریب تورم خاک:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtExcSwell" Text="1.25" Width="60" Margin="0,0,12,0"/>
+                                    <TextBlock Text="ظرفیت کامیون (م³):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtExcTruck" Text="12" Width="55" Margin="0,0,12,0"/>
+                                    <Button Content="🚜 محاسبه خاکبرداری" Style="{StaticResource SuccessButtonStyle}" Padding="12,5" Click="BtnCalcExcavation_Click"/>
+                                </WrapPanel>
+                                <TextBox x:Name="TxtExcResult" Height="120" IsReadOnly="True" TextWrapping="Wrap" Background="#1E293B" Foreground="#E2E8F0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- تب 2: کنترل حریم قانونی و جهت‌گیری خورشید -->
+            <TabItem Header="🌊 حریم و اقلیم">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                    <StackPanel>
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="🌊 کنترل حریم قانونی و حداقل فاصله تا عارضه مرجع (دریا، رودخانه، جاده)" FontWeight="Bold" FontSize="13" Foreground="#38BDF8"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <TextBlock Text="عارضه مرجع:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <ComboBox x:Name="CmbSetbackRef" Width="230" Margin="0,0,12,0"/>
+                                    <TextBlock Text="حریم الزامی (متر):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtSetbackMeters" Text="60" Width="70" Margin="0,0,12,0"/>
+                                    <Button Content="📏 کنترل حریم" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Click="BtnCheckSetback_Click"/>
+                                </WrapPanel>
+                                <TextBox x:Name="TxtSetbackResult" Height="90" IsReadOnly="True" TextWrapping="Wrap" Background="#1E293B" Foreground="#E2E8F0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="☀️ مشاور جهت‌گیری خورشید، نورگیری و طراحی اقلیمی ملک" FontWeight="Bold" FontSize="13" Foreground="#FBBF24"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <Button Content="☀️ تحلیل جهت‌گیری تمام اضلاع ملک فعال" HorizontalAlignment="Right" Padding="12,5" Margin="0,0,0,8" Click="BtnAnalyzeSolar_Click"/>
+                                <TextBox x:Name="TxtSolarResult" Height="180" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="#1E293B" Foreground="#E2E8F0"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- تب 3: پیست هوشمند و بانک جملات آماده -->
+            <TabItem Header="📋 پیست هوشمند و جملات">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                    <StackPanel>
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="📋 پیست هوشمند مختصات از متن شلوغ واتساپ / ایتا / پیامک" FontWeight="Bold" FontSize="13" Foreground="#38BDF8"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <TextBlock Text="متن خام حاوی مختصات UTM یا Lat/Lon را اینجا جای‌گذاری کنید (حتی با اعداد فارسی و متن اضافه):" FontSize="11" Foreground="#94A3B8" Margin="0,0,0,6"/>
+                                <TextBox x:Name="TxtRawPasteInput" Height="115" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="#1E293B" Foreground="#F8FAFC" Margin="0,0,0,8"/>
+                                <WrapPanel>
+                                    <Button Content="✨ استخراج و افزودن به محدوده جدید" Style="{StaticResource SuccessButtonStyle}" Padding="12,5" Margin="0,0,8,0" Click="BtnSmartPasteNewFeature_Click"/>
+                                    <Button Content="➕ افزودن نقاط به محدوده فعال" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Click="BtnSmartPasteAppend_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="📝 بانک جملات آماده کارشناسی و اداری (درج یک‌کلیک در توضیحات ملک)" FontWeight="Bold" FontSize="13" Foreground="#10B981"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <ListBox x:Name="LstSnippets" Height="135" Background="#1E293B" Foreground="#F8FAFC" Margin="0,0,0,8"/>
+                                <WrapPanel>
+                                    <Button Content="➕ درج در توضیحات ملک فعال" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Margin="0,0,8,0" Click="BtnInsertSnippet_Click"/>
+                                    <Button Content="📋 کپی متن جمله" Padding="12,5" Click="BtnCopySnippet_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- تب 4: مسیر بازدید میدانی و مقایسه بصری تاریخچه -->
+            <TabItem Header="🚗 بازدید میدانی و تاریخچه">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                    <StackPanel>
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="🚗 بهینه‌ساز مسیر بازدید میدانی (چند پلاک با لینک گوگل‌مپ)" FontWeight="Bold" FontSize="13" Foreground="#38BDF8"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="🧭 محاسبه کوتاه‌ترین مسیر بازدید پلاک‌های روشن" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Margin="0,0,8,0" Click="BtnOptimizeTour_Click"/>
+                                    <Button x:Name="BtnCopyTourLink" Content="🔗 کپی لینک مسیریابی گوگل‌مپ" Padding="12,5" Click="BtnCopyTourLink_Click"/>
+                                </WrapPanel>
+                                <TextBox x:Name="TxtTourResult" Height="140" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="#1E293B" Foreground="#E2E8F0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="🕒 مقایسه بصری تاریخچه نسخه‌های ملک روی نقشه (خط‌چین نارنجی)" FontWeight="Bold" FontSize="13" Foreground="#F59E0B"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <ComboBox x:Name="CmbHistorySnapshot" Width="320" Margin="0,0,10,0"/>
+                                    <Button Content="👁️ نمایش خط‌چین مقایسه روی نقشه" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Margin="0,0,6,0" Click="BtnShowHistoryDiff_Click"/>
+                                    <Button Content="✖️ پاک کردن مقایسه" Padding="10,5" Click="BtnClearHistoryDiff_Click"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="TxtHistoryDiffInfo" Text="نسخه‌ای را از تاریخچه ملک انتخاب کنید تا اختلاف مساحت و مرز قدیمی به صورت خط‌چین روی نقشه نمایش داده شود." FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- تب 5: خروجی‌ها و ورودی‌های ویژه -->
+            <TabItem Header="📤 خروجی‌های ویژه">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                    <StackPanel>
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="🖼️ خروجی کروکی تمیز تک‌پلاک (مناسب اتوماسیون اداری، شهریار و Word)" FontWeight="Bold" FontSize="13" Foreground="#38BDF8"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <WrapPanel>
+                                    <Button Content="🖼️ ذخیره PNG شفاف (بدون پس‌زمینه)" Style="{StaticResource PrimaryButtonStyle}" Padding="12,6" Margin="0,0,8,6" Click="BtnExportCroquisPngTrans_Click"/>
+                                    <Button Content="🖼️ ذخیره PNG سفید" Padding="12,6" Margin="0,0,8,6" Click="BtnExportCroquisPngWhite_Click"/>
+                                    <Button Content="📐 ذخیره برداری SVG" Style="{StaticResource SuccessButtonStyle}" Padding="12,6" Margin="0,0,0,6" Click="BtnExportCroquisSvg_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="📊 جدول تجمیعی تعریض محور (Excel با فرمول SUM) و کارت مدیریتی پروژه" FontWeight="Bold" FontSize="13" Foreground="#10B981"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <WrapPanel>
+                                    <Button Content="📊 خروجی اکسل تعریض محور (همه پلاک‌ها)" Style="{StaticResource SuccessButtonStyle}" Padding="12,6" Margin="0,0,8,6" Click="BtnExportCorridorExcel_Click"/>
+                                    <Button Content="🏆 کارت خلاصه مدیریتی پروژه (PNG برای شهردار/شورا)" Style="{StaticResource PrimaryButtonStyle}" Padding="12,6" Margin="0,0,0,6" Click="BtnExportExecCard_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="📡 ورود خودکار کدبرداری توتال‌استیشن (Code-to-Line CSV/TXT)" FontWeight="Bold" FontSize="13" Foreground="#F59E0B"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <TextBlock Text="فایل نقاط با فرمت P,E,N,Z,Code را انتخاب کنید تا عوارض بر اساس کد (دیوار، جاده، ساختمان، ملک...) به صورت خودکار ترسیم شوند." FontSize="11.5" Foreground="#94A3B8" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                                <WrapPanel>
+                                    <CheckBox x:Name="ChkCodeToLineClose" Content="بستن خودکار کدهای چندضلعی" IsChecked="True" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                    <Button Content="📂 انتخاب فایل Code-to-Line و ترسیم خودکار" Style="{StaticResource PrimaryButtonStyle}" Padding="12,6" Click="BtnImportCodeToLine_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- تب 6: جستجوی آرشیو کل پروژه‌ها و ترسیم از روی متراژ دستی -->
+            <TabItem Header="🔎 آرشیو و متراژ دستی">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                    <StackPanel>
+                        <!-- جستجوی سراسری در آرشیو پروژه‌ها -->
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="🔎 جستجوی سراسری در پوشه آرشیو کل پروژه‌ها (.cadproj)" FontWeight="Bold" FontSize="13" Foreground="#38BDF8"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TxtArchiveFolder" Grid.Column="0" ToolTip="مسیر پوشه آرشیو فایل‌های .cadproj"/>
+                                    <Button Grid.Column="2" Content="📁 انتخاب پوشه" Padding="10,4" Click="BtnPickArchiveFolder_Click"/>
+                                </Grid>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <TextBlock Text="نام مالک / شماره پلاک:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtArchiveQuery" Width="170" Margin="0,0,10,0"/>
+                                    <TextBlock Text="یا مختصات X / Y:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtArchiveUtmX" Width="95" Margin="0,0,4,0" ToolTip="Easting (اختیاری)"/>
+                                    <TextBox x:Name="TxtArchiveUtmY" Width="105" Margin="0,0,8,0" ToolTip="Northing (اختیاری)"/>
+                                    <TextBlock Text="شعاع (م):" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtArchiveRadius" Text="50" Width="45" Margin="0,0,8,0"/>
+                                    <Button Content="🔎 جستجو" Style="{StaticResource PrimaryButtonStyle}" Padding="12,4" Click="BtnSearchArchive_Click"/>
+                                </WrapPanel>
+                                <ListBox x:Name="LstArchiveResults" Height="110" Background="#1E293B" Foreground="#F8FAFC" Margin="0,0,0,6"/>
+                                <Button Content="📂 باز کردن پروژه انتخاب‌شده" Style="{StaticResource SuccessButtonStyle}" HorizontalAlignment="Right" Padding="12,4" Click="BtnOpenArchiveMatch_Click"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- ترسیم دقیق از روی متراژ دستی و قطر -->
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="📏 ترسیم دقیق ملک از روی متراژ دستی و قطر (Tape / Laser Survey)" FontWeight="Bold" FontSize="13" Foreground="#F59E0B"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkTapeTriangle" Content="حالت سه‌ضلعی (فقط اضلاع A، B و C)" Margin="0,0,0,6"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <TextBlock Text="ضلع A (م):" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtTapeA" Text="20" Width="62" Margin="0,0,10,0"/>
+                                    <TextBlock Text="ضلع B (م):" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtTapeB" Text="12" Width="62" Margin="0,0,10,0"/>
+                                    <TextBlock Text="ضلع C (م):" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtTapeC" Text="20" Width="62" Margin="0,0,10,0"/>
+                                    <TextBlock Text="ضلع D (م):" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtTapeD" Text="12" Width="62" Margin="0,0,10,0"/>
+                                    <TextBlock Text="قطر AC (خالی=۹۰°):" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtTapeDiag" Width="70"/>
+                                </WrapPanel>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <TextBlock Text="نام محدوده:" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtTapeName" Text="برداشت متراژ دستی" Width="150" Margin="0,0,10,0"/>
+                                    <TextBlock Text="زاویه چرخش (°):" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtTapeRot" Text="0" Width="55" Margin="0,0,12,0"/>
+                                    <Button Content="📐 ساخت و افزودن به نقشه" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Click="BtnBuildTapeSurvey_Click"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="TxtTapeResult" Text="نقطه شروع روی مرکز ملک فعال یا مختصات فعلی نقشه قرار می‌گیرد و پس از ساخت می‌توانید آن را جابجا/چرخش دهید." FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- تب 7: تفکیک گروهی N قطعه و شیت مقایسه قبل و بعد -->
+            <TabItem Header="✂️ تفکیک گروهی و قبل/بعد">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                    <StackPanel>
+                        <!-- تفکیک گروهی به N قطعه -->
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="✂️ تفکیک گروهی خودکار زمین به N قطعه مساوی (Auto Lot Subdivision)" FontWeight="Bold" FontSize="13" Foreground="#38BDF8"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <TextBlock Text="تعداد قطعات (N):" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtSubdivCount" Text="4" Width="55" Margin="0,0,12,0"/>
+                                    <TextBlock Text="یا مساحت هدف هر قطعه (m²):" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtSubdivTargetArea" Width="75" Margin="0,0,12,0" ToolTip="در صورت پر کردن، تعداد قطعات خودکار محاسبه می‌شود"/>
+                                    <TextBlock Text="عرض معبر/فاصله بین قطعات (م):" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="#CBD5E1"/>
+                                    <TextBox x:Name="TxtSubdivGap" Text="0" Width="50"/>
+                                </WrapPanel>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <TextBlock Text="جهت خطوط برش:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <ComboBox x:Name="CmbSubdivOrientation" Width="220" SelectedIndex="0" Margin="0,0,12,0">
+                                        <ComboBoxItem Content="خودکار — عمود بر ضلع اصلی"/>
+                                        <ComboBoxItem Content="خودکار — موازی ضلع اصلی"/>
+                                        <ComboBoxItem Content="برش شمالی-جنوبی (عمودی)"/>
+                                        <ComboBoxItem Content="برش شرقی-غربی (افقی)"/>
+                                    </ComboBox>
+                                    <Button Content="✂️ اجرای تفکیک و شماره‌گذاری قطعات" Style="{StaticResource SuccessButtonStyle}" Padding="12,5" Click="BtnRunAutoSubdiv_Click"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="TxtSubdivResult" Text="قطعات تفکیک‌شده به‌صورت خودکار با نام «قطعه ۱ از N ...» و رنگ‌های متمایز به پروژه اضافه می‌شوند." FontSize="11.5" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- شیت رسمی مقایسه قبل و بعد -->
+                        <Border Background="#0F172A" CornerRadius="8" Padding="12" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBlock Text="⚖️ خروجی برگه رسمی مقایسه «قبل و بعد» کنار هم (Before / After Sheet)" FontWeight="Bold" FontSize="13" Foreground="#10B981"/>
+                                    <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0"><TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/></Border>
+                                </StackPanel>
+                                <TextBlock Text="مناسب پرونده‌های تعریض معبر، اصلاحی، تفکیک و کمیسیون ماده ۱۰۰ (شامل دو نقشه کنار هم، جدول اختلاف مساحت/محیط، امضاها و واترمارک):" FontSize="11.2" Foreground="#94A3B8" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <TextBlock Text="وضع موجود (قبل):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <ComboBox x:Name="CmbBeforeFeature" Width="250" Margin="0,0,12,0"/>
+                                    <TextBlock Text="وضع اصلاحی (بعد):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#CBD5E1"/>
+                                    <ComboBox x:Name="CmbAfterFeature" Width="250"/>
+                                </WrapPanel>
+                                <Button Content="🖨️ ذخیره برگه رسمی مقایسه قبل و بعد (PNG باکیفیت)" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Right" Padding="14,6" Click="BtnExportBeforeAfter_Click"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <DockPanel Grid.Row="2" Margin="0,10,0,0">
+            <Button Content="بستن" Width="110" Height="34" DockPanel.Dock="Left" HorizontalAlignment="Left" Click="BtnClose_Click"/>
+        </DockPanel>
+    </Grid>
+</Window>

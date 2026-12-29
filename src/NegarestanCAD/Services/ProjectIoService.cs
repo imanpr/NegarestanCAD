@@ -179,44 +179,263 @@ public static class ProjectIoService
         string filePath,
         IReadOnlyList<SurveyFeature> features,
         PrintSettings printInfo,
-        bool useGroundMeasurements)
+        bool useGroundMeasurements,
+        CadRenderModel? cadModel = null)
     {
         using var wb = new XLWorkbook();
+        string fontName = string.IsNullOrWhiteSpace(printInfo.ReportFontName) ? "Tahoma" : printInfo.ReportFontName.Trim();
+        wb.Style.Font.FontName = fontName;
+        wb.Style.Font.FontSize = 10.5;
 
-        // شیت ۱: خلاصه محدوده‌ها و مشخصات مالکین
-        var wsOverview = wb.Worksheets.Add("خلاصه محدوده‌ها");
+        string orgName = string.IsNullOrWhiteSpace(printInfo.EngineerOrCompany) ? "شهرداری بریس — واحد شهرسازی و نقشه‌برداری" : printInfo.EngineerOrCompany.Trim();
+        string reportTitle = string.IsNullOrWhiteSpace(printInfo.ProjectTitle) ? "گزارش جامع و رسمی مشخصات پلاک‌ها، مساحت‌ها و اصلاحی معبر" : printInfo.ProjectTitle.Trim();
+        string shamsiDate = string.IsNullOrWhiteSpace(printInfo.CustomDateShamsi) ? PersianTextHelper.GetTodayShamsi(true) : printInfo.CustomDateShamsi.Trim();
+        string licensePart = string.IsNullOrWhiteSpace(printInfo.EngineerLicenseNumber) ? string.Empty : $"  |  شناسه / پروانه: {printInfo.EngineerLicenseNumber.Trim()}";
+
+        // ============================================================
+        // شیت ۱: گزارش رسمی پلاک‌ها (قابل پرینت، راست‌چین، با لوگو، فرمول‌های زنده و امضاها)
+        // ============================================================
+        var wsOverview = wb.Worksheets.Add("گزارش رسمی پلاک‌ها");
         wsOverview.RightToLeft = true;
+        wsOverview.Style.Font.FontName = fontName;
 
-        string[] ovHeaders = { "ردیف", "نام محدوده", "نام مالک", "شماره تماس", "پلاک ثبتی", "کاربری", "نشانی", "نوع", "تعداد نقاط", "مساحت (m²)", "محیط/طول (m)", "توضیحات" };
-        for (int c = 0; c < ovHeaders.Length; c++) wsOverview.Cell(1, c + 1).Value = ovHeaders[c];
-        StyleHeader(wsOverview.Range(1, 1, 1, ovHeaders.Length));
+        const int ovCols = 15;
 
+        // سربرگ رسمی سازمانی (ردیف‌های ۱ تا ۳)
+        wsOverview.Row(1).Height = 28;
+        wsOverview.Row(2).Height = 22;
+        wsOverview.Row(3).Height = 20;
+        wsOverview.Row(4).Height = 8;
+
+        var titleRange1 = wsOverview.Range(1, 1, 1, ovCols).Merge();
+        titleRange1.Value = orgName;
+        titleRange1.Style.Font.Bold = true;
+        titleRange1.Style.Font.FontSize = 14;
+        titleRange1.Style.Font.FontColor = XLColor.FromHtml("#0F172A");
+        titleRange1.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        titleRange1.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        titleRange1.Style.Fill.BackgroundColor = XLColor.FromHtml("#F1F5F9");
+
+        var titleRange2 = wsOverview.Range(2, 1, 2, ovCols).Merge();
+        titleRange2.Value = reportTitle;
+        titleRange2.Style.Font.Bold = true;
+        titleRange2.Style.Font.FontSize = 11.5;
+        titleRange2.Style.Font.FontColor = XLColor.FromHtml("#1E3A5F");
+        titleRange2.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        titleRange2.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        titleRange2.Style.Fill.BackgroundColor = XLColor.FromHtml("#F1F5F9");
+
+        var titleRange3 = wsOverview.Range(3, 1, 3, ovCols).Merge();
+        titleRange3.Value = $"تاریخ صدور: {shamsiDate}{licensePart}  |  مبنای محاسبه: {(useGroundMeasurements ? "مساحت و طول واقعی زمین (ضریب مقیاس UTM)" : "مساحت و طول مسطح (UTM)")}";
+        titleRange3.Style.Font.FontSize = 9.5;
+        titleRange3.Style.Font.FontColor = XLColor.FromHtml("#475569");
+        titleRange3.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        titleRange3.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        titleRange3.Style.Fill.BackgroundColor = XLColor.FromHtml("#F8FAFC");
+        titleRange3.Style.Border.BottomBorder = XLBorderStyleValues.Medium;
+        titleRange3.Style.Border.BottomBorderColor = XLColor.FromHtml("#1E3A5F");
+
+        // درج لوگوی سازمانی در سربرگ اکسل (در صورت وجود در تنظیمات)
+        if (!string.IsNullOrWhiteSpace(printInfo.LogoPath) && File.Exists(printInfo.LogoPath))
+        {
+            try
+            {
+                int targetPx = Math.Clamp((int)Math.Round((printInfo.ReportLogoWidthMm is >= 12 and <= 45 ? printInfo.ReportLogoWidthMm : 24) * 2.6), 44, 84);
+                int logoCol = string.Equals(printInfo.ReportLogoPosition, "Left", StringComparison.OrdinalIgnoreCase) ? ovCols : 1;
+                var pic = wsOverview.AddPicture(printInfo.LogoPath).MoveTo(wsOverview.Cell(1, logoCol), 4, 3);
+                if (pic.OriginalHeight > 0 && pic.OriginalWidth > 0)
+                {
+                    double scale = Math.Min((double)targetPx / pic.OriginalWidth, 64.0 / pic.OriginalHeight);
+                    pic.Scale(Math.Clamp(scale, 0.05, 2.0));
+                }
+            }
+            catch { }
+        }
+
+        string[] ovHeaders =
+        {
+            "ردیف", "نام محدوده / کد", "نام مالک", "پلاک ثبتی", "کاربری",
+            "عرض معبر (متر)", "تعداد نقاط", "محیط / طول (متر)", "مساحت کل (m²)",
+            "کسری اصلاحی معبر (m²)", "مساحت خالص بلامانع (m²)", "درصد اصلاحی",
+            "عرض جغرافیایی مرکز", "طول جغرافیایی مرکز", "توضیحات"
+        };
+
+        const int headerRow = 5;
+        wsOverview.Row(headerRow).Height = 26;
+        for (int c = 0; c < ovHeaders.Length; c++)
+        {
+            var cell = wsOverview.Cell(headerRow, c + 1);
+            cell.Value = ovHeaders[c];
+            cell.Style.Alignment.WrapText = true;
+        }
+        StyleHeader(wsOverview.Range(headerRow, 1, headerRow, ovHeaders.Length));
+
+        const int firstDataRow = 6;
         for (int i = 0; i < features.Count; i++)
         {
             var f = features[i];
-            int r = i + 2;
-            double area = useGroundMeasurements ? f.Metrics.GroundAreaSqMeters : f.Metrics.PlanarAreaSqMeters;
-            double perim = useGroundMeasurements ? f.Metrics.GroundPerimeterMeters : f.Metrics.PlanarPerimeterMeters;
+            int r = firstDataRow + i;
+            wsOverview.Row(r).Height = 21;
+
+            double area = f.Metrics.IsPolygonClosed
+                ? Math.Round(useGroundMeasurements ? f.Metrics.GroundAreaSqMeters : f.Metrics.PlanarAreaSqMeters, 2)
+                : 0.0;
+            double perim = Math.Round(useGroundMeasurements ? f.Metrics.GroundPerimeterMeters : f.Metrics.PlanarPerimeterMeters, 2);
+            double reform = Math.Round(Math.Max(0.0, f.ReformAreaSqMeters), 2);
+            double streetW = f.Points.Count >= 3 ? (V19EngineeringService.GenerateLegalBoundariesReport(f, features, cadModel, useGroundMeasurements).MaxDetectedStreetWidthMeters ?? 0.0) : 0.0;
+            double cLat = f.Points.Count > 0 ? Math.Round(f.Points.Average(pt => pt.Latitude), 6) : 0.0;
+            double cLon = f.Points.Count > 0 ? Math.Round(f.Points.Average(pt => pt.Longitude), 6) : 0.0;
+
             wsOverview.Cell(r, 1).Value = i + 1;
             wsOverview.Cell(r, 2).Value = f.Name;
             wsOverview.Cell(r, 3).Value = f.EffectiveOwnerName;
-            wsOverview.Cell(r, 4).Value = f.PhoneNumber;
-            wsOverview.Cell(r, 5).Value = f.ParcelNumber;
-            wsOverview.Cell(r, 6).Value = f.LandUse;
-            wsOverview.Cell(r, 7).Value = f.Address;
-            wsOverview.Cell(r, 8).Value = f.TypeBadge;
-            wsOverview.Cell(r, 9).Value = f.Points.Count;
-            wsOverview.Cell(r, 10).Value = f.Metrics.IsPolygonClosed ? Math.Round(area, 2) : 0;
-            wsOverview.Cell(r, 11).Value = Math.Round(perim, 2);
-            wsOverview.Cell(r, 12).Value = f.Notes;
-        }
-        wsOverview.Columns().AdjustToContents();
+            wsOverview.Cell(r, 4).Value = f.ParcelNumber;
+            wsOverview.Cell(r, 5).Value = f.LandUse;
+            wsOverview.Cell(r, 6).Value = streetW > 0 ? Math.Round(streetW, 1) : 0.0;
+            wsOverview.Cell(r, 7).Value = f.Points.Count;
+            wsOverview.Cell(r, 8).Value = perim;
+            wsOverview.Cell(r, 9).Value = area;
+            wsOverview.Cell(r, 10).Value = reform;
+            // فرمول‌های زنده اکسل برای محاسبه خودکار مساحت خالص و درصد اصلاحی
+            wsOverview.Cell(r, 11).FormulaA1 = $"=MAX(0,I{r}-J{r})";
+            wsOverview.Cell(r, 12).FormulaA1 = $"=IF(I{r}>0,J{r}/I{r},0)";
+            wsOverview.Cell(r, 13).Value = cLat;
+            wsOverview.Cell(r, 14).Value = cLon;
+            wsOverview.Cell(r, 15).Value = f.Notes;
 
-        // شیت ۲: مختصات تمام نقاط (قابل ایمپورت مستقیم مجدد با مشخصات کامل)
+            wsOverview.Cell(r, 6).Style.NumberFormat.Format = "0.0";
+            wsOverview.Cell(r, 8).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(r, 9).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(r, 10).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(r, 11).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(r, 12).Style.NumberFormat.Format = "0.0%";
+            wsOverview.Cell(r, 13).Style.NumberFormat.Format = "0.000000";
+            wsOverview.Cell(r, 14).Style.NumberFormat.Format = "0.000000";
+
+            var rowRng = wsOverview.Range(r, 1, r, ovCols);
+            rowRng.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            rowRng.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            wsOverview.Cell(r, 2).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+            wsOverview.Cell(r, 3).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+            wsOverview.Cell(r, 15).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+            rowRng.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+            rowRng.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+            rowRng.Style.Border.OutsideBorderColor = XLColor.FromHtml("#CBD5E1");
+            rowRng.Style.Border.InsideBorderColor = XLColor.FromHtml("#CBD5E1");
+            if (i % 2 == 1)
+                rowRng.Style.Fill.BackgroundColor = XLColor.FromHtml("#F8FAFC");
+        }
+
+        int lastDataRow = Math.Max(firstDataRow, firstDataRow + features.Count - 1);
+        int totalRow = lastDataRow + 1;
+        int avgRow = totalRow + 1;
+
+        if (features.Count > 0)
+        {
+            // ردیف جمع کل با فرمول‌های SUM و COUNTA
+            wsOverview.Row(totalRow).Height = 23;
+            wsOverview.Cell(totalRow, 1).Value = "جمع کل";
+            wsOverview.Cell(totalRow, 2).FormulaA1 = $"=COUNTA(B{firstDataRow}:B{lastDataRow})";
+            wsOverview.Cell(totalRow, 2).Style.NumberFormat.Format = "0\" پلاک\"";
+            wsOverview.Cell(totalRow, 7).FormulaA1 = $"=SUM(G{firstDataRow}:G{lastDataRow})";
+            wsOverview.Cell(totalRow, 8).FormulaA1 = $"=SUM(H{firstDataRow}:H{lastDataRow})";
+            wsOverview.Cell(totalRow, 9).FormulaA1 = $"=SUM(I{firstDataRow}:I{lastDataRow})";
+            wsOverview.Cell(totalRow, 10).FormulaA1 = $"=SUM(J{firstDataRow}:J{lastDataRow})";
+            wsOverview.Cell(totalRow, 11).FormulaA1 = $"=SUM(K{firstDataRow}:K{lastDataRow})";
+            wsOverview.Cell(totalRow, 12).FormulaA1 = $"=IF(I{totalRow}>0,J{totalRow}/I{totalRow},0)";
+
+            var totRng = wsOverview.Range(totalRow, 1, totalRow, ovCols);
+            totRng.Style.Font.Bold = true;
+            totRng.Style.Fill.BackgroundColor = XLColor.FromHtml("#E2E8F0");
+            totRng.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            totRng.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            totRng.Style.Border.TopBorder = XLBorderStyleValues.Medium;
+            totRng.Style.Border.BottomBorder = XLBorderStyleValues.Double;
+            totRng.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+            totRng.Style.Border.OutsideBorderColor = XLColor.FromHtml("#1E3A5F");
+            wsOverview.Cell(totalRow, 8).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(totalRow, 9).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(totalRow, 10).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(totalRow, 11).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(totalRow, 12).Style.NumberFormat.Format = "0.0%";
+
+            // ردیف میانگین با فرمول AVERAGE
+            wsOverview.Row(avgRow).Height = 20;
+            wsOverview.Cell(avgRow, 1).Value = "میانگین";
+            wsOverview.Cell(avgRow, 8).FormulaA1 = $"=AVERAGE(H{firstDataRow}:H{lastDataRow})";
+            wsOverview.Cell(avgRow, 9).FormulaA1 = $"=AVERAGE(I{firstDataRow}:I{lastDataRow})";
+            wsOverview.Cell(avgRow, 10).FormulaA1 = $"=AVERAGE(J{firstDataRow}:J{lastDataRow})";
+            wsOverview.Cell(avgRow, 11).FormulaA1 = $"=AVERAGE(K{firstDataRow}:K{lastDataRow})";
+
+            var avgRng = wsOverview.Range(avgRow, 1, avgRow, ovCols);
+            avgRng.Style.Font.Italic = true;
+            avgRng.Style.Font.FontColor = XLColor.FromHtml("#334155");
+            avgRng.Style.Fill.BackgroundColor = XLColor.FromHtml("#F8FAFC");
+            avgRng.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            avgRng.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            avgRng.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+            avgRng.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+            wsOverview.Cell(avgRow, 8).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(avgRow, 9).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(avgRow, 10).Style.NumberFormat.Format = "#,##0.00";
+            wsOverview.Cell(avgRow, 11).Style.NumberFormat.Format = "#,##0.00";
+        }
+
+        // بلوک امضاکنندگان رسمی سفارشی در پایین صفحه قابل پرینت
+        if (printInfo.ShowSignatureBlock)
+        {
+            int sigStartRow = avgRow + 2;
+            wsOverview.Row(sigStartRow).Height = 22;
+            wsOverview.Row(sigStartRow + 1).Height = 42;
+
+            var signers = new (string Title, string Name)[]
+            {
+                (string.IsNullOrWhiteSpace(printInfo.SignatureTitle1) ? "نقشه‌بردار / کارشناس فنی" : printInfo.SignatureTitle1.Trim(), printInfo.SignatureName1?.Trim() ?? string.Empty),
+                (string.IsNullOrWhiteSpace(printInfo.SignatureTitle2) ? "مسئول واحد شهرسازی" : printInfo.SignatureTitle2.Trim(), printInfo.SignatureName2?.Trim() ?? string.Empty),
+                (string.IsNullOrWhiteSpace(printInfo.SignatureTitle3) ? "شهردار / مدیر مجموعه" : printInfo.SignatureTitle3.Trim(), printInfo.SignatureName3?.Trim() ?? string.Empty)
+            };
+
+            int[] starts = { 1, 6, 11 };
+            int[] ends = { 5, 10, 15 };
+            for (int s = 0; s < 3; s++)
+            {
+                var hRng = wsOverview.Range(sigStartRow, starts[s], sigStartRow, ends[s]).Merge();
+                hRng.Value = signers[s].Title;
+                hRng.Style.Font.Bold = true;
+                hRng.Style.Font.FontColor = XLColor.FromHtml("#1E3A5F");
+                hRng.Style.Fill.BackgroundColor = XLColor.FromHtml("#F1F5F9");
+                hRng.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                hRng.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+                hRng.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                hRng.Style.Border.OutsideBorderColor = XLColor.FromHtml("#94A3B8");
+
+                var bRng = wsOverview.Range(sigStartRow + 1, starts[s], sigStartRow + 1, ends[s]).Merge();
+                bRng.Value = string.IsNullOrWhiteSpace(signers[s].Name)
+                    ? "مهر و امضاء"
+                    : $"{signers[s].Name}\nمهر و امضاء";
+                bRng.Style.Alignment.WrapText = true;
+                bRng.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                bRng.Style.Alignment.Vertical = XLAlignmentVerticalValues.Bottom;
+                bRng.Style.Font.FontColor = XLColor.FromHtml("#475569");
+                bRng.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                bRng.Style.Border.OutsideBorderColor = XLColor.FromHtml("#94A3B8");
+            }
+        }
+
+        wsOverview.Columns().AdjustToContents();
+        wsOverview.Column(1).Width = 9;
+        wsOverview.Column(15).Width = Math.Min(36, Math.Max(18, wsOverview.Column(15).Width));
+        ConfigureOfficialPrintSheet(wsOverview, repeatTopRowEnd: headerRow);
+
+        // ============================================================
+        // شیت ۲: مختصات تمام نقاط (سازگار با ایمپورت مجدد + اعداد واقعی و قابل پرینت)
+        // ============================================================
         var wsPts = wb.Worksheets.Add("مختصات نقاط");
         wsPts.RightToLeft = true;
+        wsPts.Style.Font.FontName = fontName;
 
         string[] ptHeaders = { "نام محدوده", "نام مالک", "شماره تماس", "پلاک ثبتی", "کاربری", "نشانی", "گوشه", "X (Easting - m)", "Y (Northing - m)", "زون UTM", "عرض جغرافیایی (Lat)", "طول جغرافیایی (Lon)", "توضیحات" };
+        wsPts.Row(1).Height = 24;
         for (int c = 0; c < ptHeaders.Length; c++) wsPts.Cell(1, c + 1).Value = ptHeaders[c];
         StyleHeader(wsPts.Range(1, 1, 1, ptHeaders.Length));
 
@@ -238,15 +457,33 @@ public static class ProjectIoService
                 wsPts.Cell(row, 11).Value = Math.Round(p.Latitude, 8);
                 wsPts.Cell(row, 12).Value = Math.Round(p.Longitude, 8);
                 wsPts.Cell(row, 13).Value = p.Description;
+
+                wsPts.Cell(row, 8).Style.NumberFormat.Format = "0.000";
+                wsPts.Cell(row, 9).Style.NumberFormat.Format = "0.000";
+                wsPts.Cell(row, 11).Style.NumberFormat.Format = "0.000000";
+                wsPts.Cell(row, 12).Style.NumberFormat.Format = "0.000000";
+
+                var rRng = wsPts.Range(row, 1, row, ptHeaders.Length);
+                rRng.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                rRng.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+                rRng.Style.Border.OutsideBorderColor = XLColor.FromHtml("#CBD5E1");
+                rRng.Style.Border.InsideBorderColor = XLColor.FromHtml("#CBD5E1");
+                if (row % 2 == 1) rRng.Style.Fill.BackgroundColor = XLColor.FromHtml("#F8FAFC");
                 row++;
             }
         }
         wsPts.Columns().AdjustToContents();
+        ConfigureOfficialPrintSheet(wsPts, repeatTopRowEnd: 1);
 
-        // شیت ۳: جدول اضلاع
+        // ============================================================
+        // شیت ۳: جدول اضلاع و آزیموت با جمع خودکار طول اضلاع
+        // ============================================================
         var wsEdges = wb.Worksheets.Add("اضلاع و آزیموت");
         wsEdges.RightToLeft = true;
+        wsEdges.Style.Font.FontName = fontName;
+
         string[] eHeaders = { "نام محدوده", "ضلع", "طول واقعی زمین (m)", "طول مسطح UTM (m)", "آزیموت (درجه)" };
+        wsEdges.Row(1).Height = 24;
         for (int c = 0; c < eHeaders.Length; c++) wsEdges.Cell(1, c + 1).Value = eHeaders[c];
         StyleHeader(wsEdges.Range(1, 1, 1, eHeaders.Length));
 
@@ -260,12 +497,58 @@ public static class ProjectIoService
                 wsEdges.Cell(eRow, 3).Value = Math.Round(e.GroundLengthMeters, 3);
                 wsEdges.Cell(eRow, 4).Value = Math.Round(e.PlanarLengthMeters, 3);
                 wsEdges.Cell(eRow, 5).Value = Math.Round(e.AzimuthDegrees, 2);
+
+                wsEdges.Cell(eRow, 3).Style.NumberFormat.Format = "#,##0.00";
+                wsEdges.Cell(eRow, 4).Style.NumberFormat.Format = "#,##0.00";
+                wsEdges.Cell(eRow, 5).Style.NumberFormat.Format = "0.00\"°\"";
+
+                var eRng = wsEdges.Range(eRow, 1, eRow, eHeaders.Length);
+                eRng.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                eRng.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+                eRng.Style.Border.OutsideBorderColor = XLColor.FromHtml("#CBD5E1");
+                eRng.Style.Border.InsideBorderColor = XLColor.FromHtml("#CBD5E1");
+                if (eRow % 2 == 1) eRng.Style.Fill.BackgroundColor = XLColor.FromHtml("#F8FAFC");
                 eRow++;
             }
         }
+        if (eRow > 2)
+        {
+            wsEdges.Cell(eRow, 1).Value = "مجموع طول اضلاع";
+            wsEdges.Cell(eRow, 2).FormulaA1 = $"=COUNTA(B2:B{eRow - 1})";
+            wsEdges.Cell(eRow, 2).Style.NumberFormat.Format = "0\" ضلع\"";
+            wsEdges.Cell(eRow, 3).FormulaA1 = $"=SUM(C2:C{eRow - 1})";
+            wsEdges.Cell(eRow, 4).FormulaA1 = $"=SUM(D2:D{eRow - 1})";
+            wsEdges.Cell(eRow, 3).Style.NumberFormat.Format = "#,##0.00";
+            wsEdges.Cell(eRow, 4).Style.NumberFormat.Format = "#,##0.00";
+            var etRng = wsEdges.Range(eRow, 1, eRow, eHeaders.Length);
+            etRng.Style.Font.Bold = true;
+            etRng.Style.Fill.BackgroundColor = XLColor.FromHtml("#E2E8F0");
+            etRng.Style.Border.TopBorder = XLBorderStyleValues.Medium;
+            etRng.Style.Border.BottomBorder = XLBorderStyleValues.Double;
+        }
         wsEdges.Columns().AdjustToContents();
+        ConfigureOfficialPrintSheet(wsEdges, repeatTopRowEnd: 1);
 
         wb.SaveAs(filePath);
+    }
+
+    private static void ConfigureOfficialPrintSheet(IXLWorksheet ws, int repeatTopRowEnd)
+    {
+        ws.PageSetup.PageOrientation = XLPageOrientation.Landscape;
+        ws.PageSetup.PaperSize = XLPaperSize.A4Paper;
+        ws.PageSetup.FitToPages(1, 0);
+        ws.PageSetup.Margins.Top = 0.45;
+        ws.PageSetup.Margins.Bottom = 0.55;
+        ws.PageSetup.Margins.Left = 0.35;
+        ws.PageSetup.Margins.Right = 0.35;
+        ws.PageSetup.CenterHorizontally = true;
+        if (repeatTopRowEnd >= 1)
+            ws.PageSetup.SetRowsToRepeatAtTop(1, repeatTopRowEnd);
+        ws.PageSetup.Footer.Center.AddText("صفحه ");
+        ws.PageSetup.Footer.Center.AddText(XLHFPredefinedText.PageNumber, XLHFOccurrence.AllPages);
+        ws.PageSetup.Footer.Center.AddText(" از ");
+        ws.PageSetup.Footer.Center.AddText(XLHFPredefinedText.NumberOfPages, XLHFOccurrence.AllPages);
+        ws.PageSetup.Footer.Center.AddText("  —  نگارستان کد");
     }
 
     private static void StyleHeader(IXLRange range)
@@ -652,6 +935,22 @@ public static class ProjectIoService
             new XElement(ns + "name", string.IsNullOrWhiteSpace(projectTitle) ? "NegarestanCAD Project" : projectTitle));
 
         var list = features.Where(f => f.Points.Count > 0).ToList();
+        var allGeoPts = list.SelectMany(f => f.Points).ToList();
+        if (allGeoPts.Count > 0)
+        {
+            double minLat = allGeoPts.Min(p => p.Latitude), maxLat = allGeoPts.Max(p => p.Latitude);
+            double minLon = allGeoPts.Min(p => p.Longitude), maxLon = allGeoPts.Max(p => p.Longitude);
+            double cLat = (minLat + maxLat) * 0.5, cLon = (minLon + maxLon) * 0.5;
+            double spanMeters = Math.Max(120.0, Math.Max((maxLat - minLat) * 111320.0, (maxLon - minLon) * 111320.0 * Math.Cos(cLat * Math.PI / 180.0)) * 2.2);
+            docElem.Add(new XElement(ns + "LookAt",
+                new XElement(ns + "longitude", cLon.ToString("F7", CultureInfo.InvariantCulture)),
+                new XElement(ns + "latitude", cLat.ToString("F7", CultureInfo.InvariantCulture)),
+                new XElement(ns + "altitude", "0"),
+                new XElement(ns + "heading", "0"),
+                new XElement(ns + "tilt", "0"),
+                new XElement(ns + "range", spanMeters.ToString("F1", CultureInfo.InvariantCulture)),
+                new XElement(ns + "altitudeMode", "relativeToGround")));
+        }
         for (int i = 0; i < list.Count; i++)
         {
             var feat = list[i];

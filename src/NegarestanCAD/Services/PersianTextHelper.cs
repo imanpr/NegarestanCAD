@@ -73,6 +73,31 @@ public static class PersianTextHelper
     }
 
     /// <summary>
+    /// پارس هوشمند اعداد اعشاری با پشتیبانی از ارقام فارسی/عربی، ممیز فارسی (٫)، ویرگول و اسلش
+    /// </summary>
+    public static bool TryParseFlexibleDouble(string? input, out double value)
+    {
+        value = 0;
+        if (string.IsNullOrWhiteSpace(input)) return false;
+
+        string s = ToEnglishDigits(input.Trim())
+            .Replace("٫", ".")   // ممیز اعشار فارسی/عربی ٫
+            .Replace("٬", "")    // جداکننده هزارگان ٬
+            .Replace("،", ".")        // ویرگول فارسی
+            .Replace("/", ".")        // اسلش بجای ممیز در کیبورد فارسی
+            .Replace(" ", "");
+
+        // اگر هم ویرگول انگلیسی و هم نقطه دارد، ویرگول جداکننده هزارگان است
+        if (s.Contains(',') && s.Contains('.'))
+            s = s.Replace(",", "");
+        else if (s.Contains(','))
+            s = s.Replace(",", ".");
+
+        return double.TryParse(s, NumberStyles.Float | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value)
+               && !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    /// <summary>
     /// پاک‌سازی کدهای فرمت AutoCAD (MText/Text)، تبدیل \U+XXXX و اصلاح کدپیج و متون فارسی قدیمی
     /// </summary>
     public static string CleanCadText(string? raw, bool fixLegacyPersianShx = true)

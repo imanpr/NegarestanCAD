@@ -188,8 +188,12 @@ public static class GeometryAnalysisService
         string? onlyAgainstFeatureId = null)
     {
         var results = new List<FeatureOverlapInfo>();
+        static bool IsDerivedFootprint(SurveyFeature f) =>
+            (!string.IsNullOrWhiteSpace(f.Name) && f.Name.StartsWith("پاکات ساختمانی", StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrWhiteSpace(f.GroupName) && f.GroupName.Contains("پاکات", StringComparison.OrdinalIgnoreCase));
+
         var closedFeatures = features
-            .Where(f => f.IsVisible && f.IsClosedPolygon && f.Points.Count >= 3 && !f.Metrics.HasSelfIntersection)
+            .Where(f => f.IsVisible && f.IsClosedPolygon && f.Points.Count >= 3 && !f.Metrics.HasSelfIntersection && !IsDerivedFootprint(f))
             .ToList();
 
         foreach (var f in closedFeatures)

@@ -55,6 +55,84 @@
                             <Button Grid.Column="2" Content="انتخاب لوگو" Click="BtnBrowseLogo_Click" Margin="6,0,4,0" VerticalAlignment="Center"/>
                             <Button Grid.Column="3" Content="حذف" Click="BtnClearLogo_Click" VerticalAlignment="Center"/>
                         </Grid>
+
+                        <!-- تنظیمات فرمت لوگو و فونت رسمی گزارش‌ها -->
+                        <Grid Margin="0,10,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="فونت رسمی گزارش‌ها (Word / Excel)" FontSize="10.8" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="CmbReportFont">
+                                    <ComboBoxItem Content="B Nazanin (استاندارد اداری)" Tag="B Nazanin"/>
+                                    <ComboBoxItem Content="Vazirmatn (مدرن)" Tag="Vazirmatn"/>
+                                    <ComboBoxItem Content="B Mitra (کلاسیک)" Tag="B Mitra"/>
+                                    <ComboBoxItem Content="Tahoma (عمومی)" Tag="Tahoma"/>
+                                    <ComboBoxItem Content="IRANSans" Tag="IRANSans"/>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="اندازه لوگو در سربرگ گزارش" FontSize="10.8" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="CmbLogoSize">
+                                    <ComboBoxItem Content="کوچک (۱۸ میلی‌متر)" Tag="18"/>
+                                    <ComboBoxItem Content="استاندارد (۲۴ میلی‌متر)" Tag="24"/>
+                                    <ComboBoxItem Content="بزرگ (۳۲ میلی‌متر)" Tag="32"/>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="چیدمان لوگو در سربرگ" FontSize="10.8" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="CmbLogoPosition">
+                                    <ComboBoxItem Content="سمت راست (رسمی)" Tag="Right"/>
+                                    <ComboBoxItem Content="وسط (بالای عنوان)" Tag="Center"/>
+                                    <ComboBoxItem Content="سمت چپ" Tag="Left"/>
+                                </ComboBox>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- امضاکنندگان رسمی سفارشی (منبع واحد برای چاپ، Word و Excel) -->
+                        <Border Background="#0F172A" CornerRadius="6" Padding="9" Margin="0,2,0,0" BorderBrush="#334155" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="امضاکنندگان رسمی (به‌صورت خودکار در پرینت، گزارش‌های Word و اکسل درج می‌شوند)" FontWeight="SemiBold" FontSize="11.2" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="امضای ۱:" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,8,0"/>
+                                    <TextBox x:Name="TxtSigTitle1" Grid.Column="1" ToolTip="سمت امضاکننده اول"/>
+                                    <TextBox x:Name="TxtSigName1" Grid.Column="3" ToolTip="نام و نام خانوادگی (اختیاری)"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="امضای ۲:" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,8,0"/>
+                                    <TextBox x:Name="TxtSigTitle2" Grid.Column="1" ToolTip="سمت امضاکننده دوم"/>
+                                    <TextBox x:Name="TxtSigName2" Grid.Column="3" ToolTip="نام و نام خانوادگی (اختیاری)"/>
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="امضای ۳:" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,8,0"/>
+                                    <TextBox x:Name="TxtSigTitle3" Grid.Column="1" ToolTip="سمت امضاکننده سوم"/>
+                                    <TextBox x:Name="TxtSigName3" Grid.Column="3" ToolTip="نام و نام خانوادگی (اختیاری)"/>
+                                </Grid>
+                                <TextBlock Text="ستون راست: عنوان سمت  |  ستون چپ: نام و نام خانوادگی امضاکننده (اختیاری)" FontSize="10" Foreground="#64748B" Margin="0,5,0,0"/>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </Border>
 
@@ -186,7 +264,9 @@
                         </Grid>
 
                         <CheckBox x:Name="ChkAutoOverlap" Content="تشخیص خودکار همپوشانی (تداخل املاک) هنگام ویرایش" Margin="0,0,0,5"/>
-                                                <CheckBox x:Name="ChkDefaultExportAll" Content="در خروجی‌های چندمحدوده‌ای، پیش‌فرض روی «همه محدوده‌های روشن» باشد" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="ChkDefaultExportAll" Content="در خروجی‌های چندمحدوده‌ای، پیش‌فرض روی «همه محدوده‌های روشن» باشد" Margin="0,0,0,5"/>
+                        <CheckBox x:Name="ChkAutoSaveVersion" Content="ذخیره خودکار نسخه پشتیبان در تاریخچه پیش از ویرایش‌های هندسی (تعریض، تفکیک، ترکیب)" Margin="0,0,0,5"/>
+                        <CheckBox x:Name="ChkAutoFillMeta" Content="تکمیل خودکار حدود اربعه و عرض معبر در گزارش‌های رسمی در صورت خالی بودن" Margin="0,0,0,8"/>
                         <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,4,0,0">
                             <StackPanel>
                                 <TextBlock Text="✨ تنظیمات دستیار هوش مصنوعی (چندسرویسه — رایگان، ایرانی بدون VPN و آفلاین)" FontWeight="Bold" FontSize="11.8" Foreground="#818CF8" Margin="0,0,0,8"/>

@@ -398,12 +398,46 @@ public static class CadToolsService
         res.ParcelAreaSqMeters = Math.Abs(GeometryAnalysisService.SignedArea(poly));
         if (res.ParcelAreaSqMeters < 1.0) return res;
 
-        GetBounds(poly, out double minX, out double minY, out double maxX, out double maxY);
-        List<WorldPoint> footprint;
+        // هم‌راستاسازی هوشمند محور برش با زاویه اصلی اضلاع ملک (جلوگیری از برش کج روی پلاک‌های مایل)
+        double pivotX = poly.Average(p => p.X);
+        double pivotY = poly.Average(p => p.Y);
+        double bestAngle = 0.0;
+        double bestHorizLen = -1.0;
+        for (int i = 0; i < poly.Count; i++)
+        {
+            var p1 = poly[i];
+            var p2 = poly[(i + 1) % poly.Count];
+            double dx = p2.X - p1.X, dy = p2.Y - p1.Y;
+            double len = Math.Sqrt(dx * dx + dy * dy);
+            if (len < 1.0) continue;
+            double ang = Math.Atan2(dy, dx);
+            // نرمال‌سازی زاویه به بازه [-45°, +45°] تا جهت شمال/جنوب حفظ شود
+            while (ang > Math.PI / 4.0) ang -= Math.PI / 2.0;
+            while (ang < -Math.PI / 4.0) ang += Math.PI / 2.0;
+            if (len > bestHorizLen)
+            {
+                bestHorizLen = len;
+                bestAngle = ang;
+            }
+        }
+
+        double cosA = Math.Cos(-bestAngle), sinA = Math.Sin(-bestAngle);
+        double cosB = Math.Cos(bestAngle), sinB = Math.Sin(bestAngle);
+        WorldPoint ToLocal(WorldPoint p)
+        {
+            double x = p.X - pivotX, y = p.Y - pivotY;
+            return new WorldPoint(x * cosA - y * sinA, x * sinA + y * cosA);
+        }
+        WorldPoint ToWorld(WorldPoint p)
+            => new WorldPoint(pivotX + p.X * cosB - p.Y * sinB, pivotY + p.X * sinB + p.Y * cosB);
+
+        var localPoly = EnsureCcw(poly.Select(ToLocal).ToList());
+        GetBounds(localPoly, out double minX, out double minY, out double maxX, out double maxY);
+        List<WorldPoint> localFootprint;
 
         if (!useOccupancyPercentMode)
         {
-            // برش با مستطیل عقب‌نشینی‌شده در ۴ جهت
+            // برش با مستطیل عقب‌نشینی‌شده هم‌راستا با اضلاع ملک در ۴ جهت
             double cMinX = minX + Math.Max(0, setbackWest);
             double cMaxX = maxX - Math.Max(0, setbackEast);
             double cMinY = minY + Math.Max(0, setbackSouth);
@@ -419,11 +453,11 @@ public static class CadToolsService
             {
                 new(cMinX, cMinY), new(cMaxX, cMinY), new(cMaxX, cMaxY), new(cMinX, cMaxY)
             };
-            footprint = ComputePolygonIntersection(poly, clipRect);
+            localFootprint = ComputePolygonIntersection(localPoly, clipRect);
         }
         else
         {
-            // محاسبه دقیق درصد سطح اشغال (مثلاً ۶۰٪) از سمت شمال یا جنوب + پیش‌آمدگی (مثلاً +۲ متر)
+            // محاسبه دقیق درصد سطح اشغال موازی با ضلع اصلی ملک از سمت شمال یا جنوب + پیش‌آمدگی
             double targetArea = res.ParcelAreaSqMeters * Math.Clamp(occupancyPercent, 10, 95) / 100.0;
             double lo = minY, hi = maxY;
             for (int iter = 0; iter < 40; iter++)
@@ -432,7 +466,7 @@ public static class CadToolsService
                 var rect = buildFromNorth
                     ? new List<WorldPoint> { new(minX - 10, mid), new(maxX + 10, mid), new(maxX + 10, maxY + 10), new(minX - 10, maxY + 10) }
                     : new List<WorldPoint> { new(minX - 10, minY - 10), new(maxX + 10, minY - 10), new(maxX + 10, mid), new(minX - 10, mid) };
-                var clipped = ComputePolygonIntersection(poly, rect);
+                var clipped = ComputePolygonIntersection(localPoly, rect);
                 double a = clipped.Count >= 3 ? Math.Abs(GeometryAnalysisService.SignedArea(clipped)) : 0;
 
                 if (buildFromNorth)
@@ -453,8 +487,10 @@ public static class CadToolsService
                 ? new List<WorldPoint> { new(minX - 10, cutY), new(maxX + 10, cutY), new(maxX + 10, maxY + 10), new(minX - 10, maxY + 10) }
                 : new List<WorldPoint> { new(minX - 10, minY - 10), new(maxX + 10, minY - 10), new(maxX + 10, cutY), new(minX - 10, cutY) };
 
-            footprint = ComputePolygonIntersection(poly, finalRect);
+            localFootprint = ComputePolygonIntersection(localPoly, finalRect);
         }
+
+        var footprint = localFootprint.Select(ToWorld).ToList();
 
         res.FootprintPolygon = footprint;
         res.BuildableAreaSqMeters = footprint.Count >= 3 ? Math.Abs(GeometryAnalysisService.SignedArea(footprint)) : 0;

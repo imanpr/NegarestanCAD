@@ -34,6 +34,9 @@ public enum CanvasToolMode
 public class CadCanvasControl : FrameworkElement
 {
     private CadRenderModel? _cadModel;
+    private CadRenderModel? _comparisonCadModel;
+    private List<SurveyPoint>? _diffGhostPoints;
+    private string _diffGhostLabel = string.Empty;
     private IReadOnlyList<SurveyFeature> _features = Array.Empty<SurveyFeature>();
     private string? _activeFeatureId;
     private IReadOnlyList<FeatureOverlapInfo> _overlaps = Array.Empty<FeatureOverlapInfo>();
@@ -185,6 +188,21 @@ public class CadCanvasControl : FrameworkElement
         _cadCacheDirty = true;
         _debounceTimer.Stop();
         _debounceTimer.Start();
+        InvalidateVisual();
+    }
+
+    public bool HasComparisonCadModel => _comparisonCadModel != null;
+
+    public void SetComparisonCadModel(CadRenderModel? model)
+    {
+        _comparisonCadModel = model;
+        InvalidateVisual();
+    }
+
+    public void SetDiffGhostPolygon(IReadOnlyList<SurveyPoint>? pts, string? label = null)
+    {
+        _diffGhostPoints = pts != null && pts.Count >= 2 ? pts.ToList() : null;
+        _diffGhostLabel = label ?? string.Empty;
         InvalidateVisual();
     }
 
@@ -1207,21 +1225,48 @@ public class CadCanvasControl : FrameworkElement
                 new Pen(new SolidColorBrush(Color.FromRgb(250, 204, 21)), 3.2), geo);
         }
 
+        // 3.5 نقشه DWG دوم (مقایسه دوتایی با رنگ نارنجی-قرمز)
+        if (_comparisonCadModel != null && _comparisonCadModel.HasGeometry)
+        {
+            var cmpPen = new Pen(new SolidColorBrush(Color.FromArgb(190, 249, 115, 22)), 1.35);
+            cmpPen.Freeze();
+            foreach (var pl in _comparisonCadModel.Polylines)
+            {
+                if (pl.Points.Count < 2) continue;
+                var sp = pl.Points.Select(p => WorldToScreen(p.X, p.Y)).ToList();
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    ctx.BeginFigure(sp[0], false, pl.IsClosed);
+                    ctx.PolyLineTo(sp.Skip(1).ToList(), true, false);
+                }
+                geo.Freeze();
+                dc.DrawGeometry(null, cmpPen, geo);
+            }
+        }
+
         // 4. محدوده‌ها و مالکین (با Viewport Culling + LOD برای مقیاس ۱۰۰۰+ محدوده)
         RenderGeoreferencedOverlaysOnCad(dc);
         RenderAllSurveyFeatures(dc, w, h);
 
+        // 4.5 مقایسه بصری تاریخچه ملک (خط‌چین نارنجی نسخه قبلی)
+        if (_diffGhostPoints != null && _diffGhostPoints.Count >= 2)
+        {
+            var gPts = _diffGhostPoints.Select(p => WorldToScreen(p.Easting, p.Northing)).ToList();
+            var geo = new StreamGeometry();
+            using (var ctx = geo.Open())
+            {
+                ctx.BeginFigure(gPts[0], true, true);
+                ctx.PolyLineTo(gPts.Skip(1).ToList(), true, true);
+            }
+            geo.Freeze();
+            var dashPen = new Pen(new SolidColorBrush(Color.FromRgb(251, 146, 60)), 2.4) { DashStyle = DashStyles.Dash };
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(35, 251, 146, 60)), dashPen, geo);
+        }
+
         // 5. دایمنشن‌های مهندسی (دائمی + پیش‌نمایش زنده)
         RenderDimensions(dc);
         RenderV18Overlays(dc);
-        if (_liveGpsUtm.HasValue)
-        {
-            var gp = WorldToScreen(_liveGpsUtm.Value.X, _liveGpsUtm.Value.Y);
-            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(60, 56, 189, 248)), null, gp, 16, 16);
-            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(14, 165, 233)), new Pen(Brushes.White, 2.2), gp, 6.5, 6.5);
-        }
-
-
         if (_liveGpsUtm.HasValue)
         {
             var gp = WorldToScreen(_liveGpsUtm.Value.X, _liveGpsUtm.Value.Y);

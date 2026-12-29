@@ -22,7 +22,9 @@ public static class WordReportService
     private static readonly XNamespace A = "http://schemas.openxmlformats.org/drawingml/2006/main";
     private static readonly XNamespace Pic = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 
-    private const string DefaultFont = "B Nazanin";
+    [ThreadStatic]
+    private static string? _activeFont;
+    private static string ActiveFont => string.IsNullOrWhiteSpace(_activeFont) ? "B Nazanin" : _activeFont!;
 
     public static void ExportOfficialWordReport(
         string docxPath,
@@ -33,6 +35,7 @@ public static class WordReportService
         IReadOnlyList<SurveyFeature>? allFeatures = null,
         CadRenderModel? cadModel = null)
     {
+        _activeFont = string.IsNullOrWhiteSpace(settings.ReportFontName) ? "B Nazanin" : settings.ReportFontName.Trim();
         if (File.Exists(docxPath)) File.Delete(docxPath);
 
         string Fmt(string s) => persianDigits ? PersianTextHelper.ToPersianDigits(s) : s;
@@ -93,6 +96,7 @@ public static class WordReportService
         string titleText = Fmt(string.IsNullOrWhiteSpace(settings.ProjectTitle) ? "گزارش رسمی مشخصات ملک و مختصات UTM" : settings.ProjectTitle);
         string subText = Fmt($"تاریخ تهیه: {shamsiDate}  |  شماره پرونده/پلاک: {(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "—" : feature.ParcelNumber)}");
 
+        var (logoCx, logoCy) = ComputeLogoEmu(settings.LogoPath, settings.ReportLogoWidthMm);
         var headerTable = new XElement(W + "tbl",
             new XElement(W + "tblPr",
                 new XElement(W + "tblW", new XAttribute(W + "w", "5000"), new XAttribute(W + "type", "pct")),
@@ -104,7 +108,7 @@ public static class WordReportService
                 // ستون راست (در RTL اولین ستون): لوگو
                 MakeRichCell(
                     logoRelId != null
-                        ? new[] { MakeImageParagraph(logoRelId, 1, 560000, 560000, "center") }
+                        ? new[] { MakeImageParagraph(logoRelId, 1, logoCx, logoCy, "center") }
                         : new[] { MakeParagraph(Fmt("لوگو"), false, 18, "94A3B8", "center", afterSpacing: 0) },
                     widthPct: 800, shadeHex: "F8FAFC", vAlign: "center"),
                 // ستون وسط: عنوان
@@ -257,21 +261,9 @@ public static class WordReportService
         body.Add(notesBox);
         body.Add(MakeSpacer(100));
 
-        // ۶. ردیف امضاها
+        // ۶. ردیف امضاهای رسمی سفارشی
         if (settings.ShowSignatureBlock)
-        {
-            var sigRows = new List<string[]>
-            {
-                new[]
-                {
-                    Fmt(string.IsNullOrWhiteSpace(settings.SignatureTitle1) ? "نقشه‌بردار / کارشناس فنی" : settings.SignatureTitle1),
-                    Fmt(string.IsNullOrWhiteSpace(settings.SignatureTitle2) ? "مسئول واحد شهرسازی" : settings.SignatureTitle2),
-                    Fmt(string.IsNullOrWhiteSpace(settings.SignatureTitle3) ? "شهردار / مدیر مجموعه" : settings.SignatureTitle3)
-                },
-                new[] { "نام، امضاء و مهر", "نام، امضاء و مهر", "نام، امضاء و مهر" }
-            };
-            body.Add(MakeTable(null, sigRows, compact: true));
-        }
+            body.Add(BuildCustomSignatureTable(settings, Fmt));
 
         // کادر رسمی دور صفحه (Page Border) و جهت راست‌به‌چپ صفحه
         body.Add(new XElement(W + "sectPr",
@@ -430,9 +422,9 @@ public static class WordReportService
     {
         var rPr = new XElement(W + "rPr",
             new XElement(W + "rFonts",
-                new XAttribute(W + "ascii", DefaultFont),
-                new XAttribute(W + "hAnsi", DefaultFont),
-                new XAttribute(W + "cs", DefaultFont)),
+                new XAttribute(W + "ascii", ActiveFont),
+                new XAttribute(W + "hAnsi", ActiveFont),
+                new XAttribute(W + "cs", ActiveFont)),
             new XElement(W + "color", new XAttribute(W + "val", colorHex)),
             new XElement(W + "sz", new XAttribute(W + "val", fontSizeHalfPt)),
             new XElement(W + "szCs", new XAttribute(W + "val", fontSizeHalfPt)),
@@ -558,8 +550,233 @@ public static class WordReportService
         sw.Write(content);
     }
 
+    /// <summary>محاسبه ابعاد لوگوی سازمانی در واحد EMU با حفظ نسبت تصویر اصلی</summary>
+    private static (long CxEmu, long CyEmu) ComputeLogoEmu(string? logoPath, int targetWidthMm)
+    {
+        int wMm = targetWidthMm is >= 12 and <= 45 ? targetWidthMm : 24;
+        long cx = wMm * 36000L;
+        long cy = cx;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(logoPath) && File.Exists(logoPath))
+            {
+                var bytes = File.ReadAllBytes(logoPath);
+                if (TryReadImageDimensions(bytes, out int pw, out int ph) && pw > 0 && ph > 0)
+                {
+                    double ratio = (double)ph / pw;
+                    cy = (long)Math.Clamp(cx * ratio, 360000L, 1450000L);
+                }
+            }
+        }
+        catch { }
+        return (cx, cy);
+    }
+
+    private static bool TryReadImageDimensions(byte[] data, out int width, out int height)
+    {
+        width = height = 0;
+        if (data == null || data.Length < 24) return false;
+        if (data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47)
+        {
+            width = (data[16] << 24) | (data[17] << 16) | (data[18] << 8) | data[19];
+            height = (data[20] << 24) | (data[21] << 16) | (data[22] << 8) | data[23];
+            return width > 0 && height > 0;
+        }
+        if (data[0] == 0xFF && data[1] == 0xD8)
+        {
+            int i = 2;
+            while (i + 9 < data.Length)
+            {
+                if (data[i] != 0xFF) { i++; continue; }
+                byte m = data[i + 1];
+                if (m == 0xC0 || m == 0xC2)
+                {
+                    height = (data[i + 5] << 8) | data[i + 6];
+                    width = (data[i + 7] << 8) | data[i + 8];
+                    return width > 0 && height > 0;
+                }
+                int len = (data[i + 2] << 8) | data[i + 3];
+                if (len < 2) break;
+                i += 2 + len;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>آماده‌سازی لوگوی سازمانی و کد QR و تولید سربرگ رسمی قابل فرمت‌بندی برای تمام گزارش‌های Word</summary>
+    private static XElement BuildFormalDocxHeader(
+        SurveyFeature feature,
+        PrintSettings settings,
+        string reportTitle,
+        string subtitle,
+        Func<string, string> Fmt,
+        List<(string relId, string fileName, byte[] bytes)> mediaImages)
+    {
+        string org = string.IsNullOrWhiteSpace(settings.EngineerOrCompany)
+            ? "شهرداری بریس — واحد شهرسازی و معماری"
+            : settings.EngineerOrCompany.Trim();
+        string dateStr = string.IsNullOrWhiteSpace(settings.CustomDateShamsi)
+            ? PersianTextHelper.GetTodayShamsi(true)
+            : settings.CustomDateShamsi.Trim();
+        string lic = string.IsNullOrWhiteSpace(settings.EngineerLicenseNumber)
+            ? string.Empty
+            : $"  |  شناسه / پروانه: {settings.EngineerLicenseNumber.Trim()}";
+
+        string? logoRelId = null;
+        if (!string.IsNullOrWhiteSpace(settings.LogoPath) && File.Exists(settings.LogoPath))
+        {
+            try
+            {
+                string ext = Path.GetExtension(settings.LogoPath).ToLowerInvariant();
+                if (ext != ".png" && ext != ".jpg" && ext != ".jpeg") ext = ".png";
+                logoRelId = $"rId{mediaImages.Count + 10}";
+                mediaImages.Add((logoRelId, $"logo{ext}", File.ReadAllBytes(settings.LogoPath)));
+            }
+            catch { logoRelId = null; }
+        }
+
+        string? qrRelId = null;
+        if (settings.ShowQrCode && feature.Points.Count > 0)
+        {
+            try
+            {
+                double cLat = feature.Points.Average(p => p.Latitude);
+                double cLon = feature.Points.Average(p => p.Longitude);
+                string url = $"https://maps.google.com/?q={cLat.ToString("F6", CultureInfo.InvariantCulture)},{cLon.ToString("F6", CultureInfo.InvariantCulture)}";
+                var qrBytes = QrCodeGeneratorService.RenderQrPngBytes(url, 160);
+                if (qrBytes != null && qrBytes.Length > 0)
+                {
+                    qrRelId = $"rId{mediaImages.Count + 10}";
+                    mediaImages.Add((qrRelId, "qr.png", qrBytes));
+                }
+            }
+            catch { qrRelId = null; }
+        }
+
+        var (logoCx, logoCy) = ComputeLogoEmu(settings.LogoPath, settings.ReportLogoWidthMm);
+        string pos = string.IsNullOrWhiteSpace(settings.ReportLogoPosition) ? "Right" : settings.ReportLogoPosition.Trim();
+
+        var centerLines = new List<XElement>
+        {
+            MakeParagraph(Fmt(org), bold: true, fontSizeHalfPt: 26, colorHex: "0F172A", align: "center", afterSpacing: 20),
+            MakeParagraph(Fmt(reportTitle), bold: true, fontSizeHalfPt: 22, colorHex: "1E3A5F", align: "center", afterSpacing: 20),
+            MakeParagraph(Fmt($"{subtitle}  |  تاریخ صدور: {dateStr}{lic}"), bold: false, fontSizeHalfPt: 17, colorHex: "475569", align: "center", afterSpacing: 0)
+        };
+
+        if (string.Equals(pos, "Center", StringComparison.OrdinalIgnoreCase))
+        {
+            var stack = new List<XElement>();
+            if (logoRelId != null)
+                stack.Add(MakeImageParagraph(logoRelId, 1, logoCx, logoCy, "center"));
+            stack.AddRange(centerLines);
+
+            return new XElement(W + "tbl",
+                new XElement(W + "tblPr",
+                    new XElement(W + "tblW", new XAttribute(W + "w", "5000"), new XAttribute(W + "type", "pct")),
+                    new XElement(W + "bidiVisual"),
+                    new XElement(W + "tblBorders",
+                        MakeBorder("top", "1E3A5F", "10"), MakeBorder("bottom", "1E3A5F", "10"),
+                        MakeBorder("left", "CBD5E1", "4"), MakeBorder("right", "CBD5E1", "4"))),
+                new XElement(W + "tr",
+                    MakeRichCell(stack, widthPct: 5000, shadeHex: "F8FAFC", vAlign: "center")));
+        }
+
+        var logoCell = new List<XElement>();
+        if (logoRelId != null)
+            logoCell.Add(MakeImageParagraph(logoRelId, 1, logoCx, logoCy, "center"));
+        else
+            logoCell.Add(MakeParagraph(" ", false, 14, "64748B", "center", afterSpacing: 0));
+
+        var qrCell = new List<XElement>();
+        if (qrRelId != null)
+        {
+            qrCell.Add(MakeImageParagraph(qrRelId, 2, 680000, 680000, "center"));
+            qrCell.Add(MakeParagraph(Fmt("مسیریابی ملک"), false, 13, "475569", "center", afterSpacing: 0));
+        }
+        else
+        {
+            qrCell.Add(MakeParagraph(Fmt($"تاریخ: {dateStr}"), false, 15, "475569", "center", afterSpacing: 0));
+        }
+
+        bool logoLeft = string.Equals(pos, "Left", StringComparison.OrdinalIgnoreCase);
+        var firstCol = logoLeft ? qrCell : logoCell;
+        var lastCol = logoLeft ? logoCell : qrCell;
+
+        return new XElement(W + "tbl",
+            new XElement(W + "tblPr",
+                new XElement(W + "tblW", new XAttribute(W + "w", "5000"), new XAttribute(W + "type", "pct")),
+                new XElement(W + "bidiVisual"),
+                new XElement(W + "tblBorders",
+                    MakeBorder("top", "1E3A5F", "10"), MakeBorder("bottom", "1E3A5F", "10"),
+                    MakeBorder("left", "CBD5E1", "4"), MakeBorder("right", "CBD5E1", "4"))),
+            new XElement(W + "tr",
+                MakeRichCell(firstCol, widthPct: 950, shadeHex: "F8FAFC", vAlign: "center"),
+                MakeRichCell(centerLines, widthPct: 3100, shadeHex: "F8FAFC", vAlign: "center"),
+                MakeRichCell(lastCol, widthPct: 950, shadeHex: "F8FAFC", vAlign: "center")));
+    }
+
+    /// <summary>ساخت جدول رسمی امضاکنندگان سفارشی (عنوان سمت + نام امضاکننده + محل مهر و امضا)</summary>
+    private static XElement BuildCustomSignatureTable(PrintSettings settings, Func<string, string> Fmt)
+    {
+        var signers = new (string Title, string Name)[]
+        {
+            (string.IsNullOrWhiteSpace(settings.SignatureTitle1) ? "نقشه‌بردار / کارشناس فنی" : settings.SignatureTitle1.Trim(), settings.SignatureName1?.Trim() ?? string.Empty),
+            (string.IsNullOrWhiteSpace(settings.SignatureTitle2) ? "مسئول واحد شهرسازی" : settings.SignatureTitle2.Trim(), settings.SignatureName2?.Trim() ?? string.Empty),
+            (string.IsNullOrWhiteSpace(settings.SignatureTitle3) ? "شهردار / مدیر مجموعه" : settings.SignatureTitle3.Trim(), settings.SignatureName3?.Trim() ?? string.Empty)
+        }.Where(s => !string.IsNullOrWhiteSpace(s.Title) || !string.IsNullOrWhiteSpace(s.Name)).ToList();
+
+        if (signers.Count == 0)
+            signers.Add(("کارشناس فنی", string.Empty));
+
+        int colW = 5000 / signers.Count;
+        var rowTitles = new XElement(W + "tr");
+        var rowSpaces = new XElement(W + "tr");
+
+        foreach (var s in signers)
+        {
+            rowTitles.Add(MakeRichCell(
+                new[] { MakeParagraph(Fmt(s.Title), bold: true, fontSizeHalfPt: 20, colorHex: "1E3A5F", align: "center", afterSpacing: 0) },
+                widthPct: colW, shadeHex: "F1F5F9", vAlign: "center"));
+
+            var spaceEls = new List<XElement>();
+            if (!string.IsNullOrWhiteSpace(s.Name))
+                spaceEls.Add(MakeParagraph(Fmt(s.Name), bold: true, fontSizeHalfPt: 19, colorHex: "0F172A", align: "center", afterSpacing: 160));
+            else
+                spaceEls.Add(MakeParagraph(" ", bold: false, fontSizeHalfPt: 18, colorHex: "0F172A", align: "center", afterSpacing: 220));
+            spaceEls.Add(MakeParagraph(Fmt("مهر و امضاء"), bold: false, fontSizeHalfPt: 16, colorHex: "64748B", align: "center", afterSpacing: 20));
+
+            rowSpaces.Add(MakeRichCell(spaceEls, widthPct: colW, shadeHex: "FFFFFF", vAlign: "center"));
+        }
+
+        return new XElement(W + "tbl",
+            new XElement(W + "tblPr",
+                new XElement(W + "tblW", new XAttribute(W + "w", "5000"), new XAttribute(W + "type", "pct")),
+                new XElement(W + "bidiVisual"),
+                new XElement(W + "tblBorders",
+                    MakeBorder("top", "94A3B8", "6"), MakeBorder("left", "94A3B8", "6"),
+                    MakeBorder("bottom", "94A3B8", "6"), MakeBorder("right", "94A3B8", "6"),
+                    MakeBorder("insideH", "CBD5E1", "4"), MakeBorder("insideV", "CBD5E1", "4"))),
+            rowTitles,
+            rowSpaces);
+    }
+
+    /// <summary>استخراج خودکار حدود اربعه (شمال، جنوب، شرق، غرب) و عرض معبر برای درج در گزارش‌های رسمی</summary>
+    private static (string North, string South, string East, string West, double StreetWidth) ResolveAutoLegalContext(
+        SurveyFeature feature, CadRenderModel? cadModel, IReadOnlyList<SurveyFeature>? allFeatures, bool useGround = true)
+    {
+        var rep = V19EngineeringService.GenerateLegalBoundariesReport(feature, allFeatures ?? Array.Empty<SurveyFeature>(), cadModel, useGround);
+        string SideDesc(string dir)
+        {
+            var s = rep.Sides.FirstOrDefault(x => x.DirectionName == dir);
+            if (s == null || s.TotalLengthMeters <= 0.01) return "—";
+            string wStr = s.EstimatedStreetWidthMeters.HasValue ? $" (عرض تقریبی {s.EstimatedStreetWidthMeters.Value:N1} متر)" : string.Empty;
+            return $"به طول {s.TotalLengthMeters:N2} متر محدود به {s.NeighborDescription}{wStr}";
+        }
+        return (SideDesc("شمال"), SideDesc("جنوب"), SideDesc("شرق"), SideDesc("غرب"), rep.MaxDetectedStreetWidthMeters ?? 0.0);
+    }
+
     /// <summary>
-    /// صدور فرم رسمی «دستور تهیه نقشه (دستور نقشه)» در قالب Word (.docx) راست‌به‌چپ
+    /// ۱. صدور فرم رسمی «دستور تهیه نقشه (دستور نقشه)» در قالب Word (.docx) راست‌به‌چپ با لوگو، QR، حدود اربعه و امضاهای سفارشی
     /// </summary>
     public static void ExportDastoorNaghsheDocx(
         string filePath,
@@ -568,64 +785,99 @@ public static class WordReportService
         CadRenderModel? cadModel,
         IReadOnlyList<SurveyFeature>? allFeatures = null)
     {
-        bool persian = persianDigits;
-        string Fmt(string s) => persian ? PersianTextHelper.ToPersianDigits(s) : s;
-        string org = string.IsNullOrWhiteSpace(settings.EngineerOrCompany) ? "شهرداری بریس — واحد شهرسازی و معماری" : settings.EngineerOrCompany;
-        string dateStr = PersianTextHelper.GetTodayShamsi(persian);
+        _activeFont = string.IsNullOrWhiteSpace(settings.ReportFontName) ? "B Nazanin" : settings.ReportFontName.Trim();
+        string Fmt(string s) => persianDigits ? PersianTextHelper.ToPersianDigits(s) : s;
+        var mediaImages = new List<(string relId, string fileName, byte[] bytes)>();
 
+        double area = settings.UseGroundArea ? feature.Metrics.GroundAreaSqMeters : feature.Metrics.PlanarAreaSqMeters;
+        double ded = Math.Min(area, feature.ReformAreaSqMeters);
+        double net = Math.Max(0, area - ded);
+        double dedPct = area > 0.01 ? (ded / area) * 100.0 : 0.0;
+        var (north, south, east, west, streetW) = ResolveAutoLegalContext(feature, cadModel, allFeatures);
         var analysis = GeometryAnalysisService.AnalyzeParcelContext(feature, allFeatures ?? Array.Empty<SurveyFeature>(), cadModel);
-        double gross = settings.UseGroundArea ? feature.Metrics.GroundAreaSqMeters : feature.Metrics.PlanarAreaSqMeters;
-        double ded = Math.Min(gross, feature.ReformAreaSqMeters);
-        double net = Math.Max(0, gross - ded);
-        double occPct = feature.AllowedOccupancyPercent > 0 ? feature.AllowedOccupancyPercent : 60.0;
-        int floors = feature.AllowedFloors > 0 ? feature.AllowedFloors : 2;
-        double maxFootprint = net * occPct / 100.0;
-        double maxBuilt = maxFootprint * floors;
+
+        string landUse = string.IsNullOrWhiteSpace(feature.LandUse) ? "مسکونی (بر اساس طرح تفصیلی)" : feature.LandUse;
+        int maxFloors = streetW >= 12 ? 4 : (streetW >= 8 ? 3 : 2);
+        int occupancyPct = landUse.Contains("تجاری") ? 80 : 60;
+        double maxBuildArea = net * (occupancyPct / 100.0) * maxFloors;
 
         var body = new XElement(W + "body");
-        body.Add(MakeParagraph(Fmt(org), true, 28, "1E3A5F", "center", 40));
-        body.Add(MakeParagraph("برگه رسمی دستور تهیه نقشه (دستور نقشه ساختمانی)", true, 26, "0F172A", "center", 60));
-        body.Add(MakeParagraph(Fmt($"تاریخ صدور: {dateStr}   |   شماره پرونده: {(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "................" : feature.ParcelNumber)}"), false, 20, "475569", "center", 120));
+        body.Add(BuildFormalDocxHeader(
+            feature, settings,
+            "برگه رسمی دستور تهیه نقشه (دستور نقشه معماری و شهرسازی)",
+            $"شماره پرونده / پلاک: {(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? feature.Name : feature.ParcelNumber)}",
+            Fmt, mediaImages));
+        body.Add(MakeSpacer(70));
 
-        body.Add(MakeSectionHeader("۱. مشخصات مالک و ملک"));
+        body.Add(MakeSectionHeader(Fmt("۱. مشخصات ثبتی، مالکیتی و موقعیت ملک")));
         body.Add(MakeTable(null, new List<string[]>
         {
-            new[] { "نام مالک / متقاضی:", Fmt(feature.EffectiveOwnerName), "پلاک ثبتی / قطعه:", Fmt(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "—" : feature.ParcelNumber) },
-            new[] { "کد نوسازی / محله:", Fmt(string.IsNullOrWhiteSpace(feature.GroupName) ? "—" : feature.GroupName), "کاربری مصوب طرح:", Fmt(string.IsNullOrWhiteSpace(feature.LandUse) ? "مسکونی" : feature.LandUse) },
-            new[] { "نشانی ملک:", Fmt(string.IsNullOrWhiteSpace(feature.Address) ? "—" : feature.Address), "وضعیت سند / مالکیت:", "☐ سند رسمی  ☐ مستثنیات/شورا  ☐ بنیاد مسکن" }
+            new[] { Fmt("نام مالک / متقاضی"), Fmt(feature.EffectiveOwnerName), Fmt("شماره پلاک ثبتی"), Fmt(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "—" : feature.ParcelNumber) },
+            new[] { Fmt("کد محدوده / نوسازی"), Fmt(feature.Name), Fmt("شماره تماس"), Fmt(string.IsNullOrWhiteSpace(feature.PhoneNumber) ? "—" : feature.PhoneNumber) },
+            new[] { Fmt("کاربری مصوب"), Fmt(landUse), Fmt("عرض معبر مجاور"), Fmt(streetW > 0 ? $"{streetW:N1} متر" : "مطابق طرح تفصیلی") },
+            new[] { Fmt("نشانی دقیق ملک"), Fmt(string.IsNullOrWhiteSpace(feature.Address) ? "—" : feature.Address), Fmt("محیط کل ملک"), Fmt($"{feature.Metrics.GroundPerimeterMeters:N2} متر") }
         }, compact: true));
+        body.Add(MakeSpacer(60));
 
-        body.Add(MakeSectionHeader("۲. مساحت‌ها، اصلاحی معبر و ضوابط تراکم مجاز"));
+        body.Add(MakeSectionHeader(Fmt("۲. حدود اربعه و ابعاد ملک")));
+        body.Add(MakeTable(new[] { Fmt("جهت"), Fmt("شرح حد و مجاورین") }, new List<string[]>
+        {
+            new[] { Fmt("شمالاً"), Fmt(north) },
+            new[] { Fmt("جنوباً"), Fmt(south) },
+            new[] { Fmt("شرقاً"), Fmt(east) },
+            new[] { Fmt("غرباً"), Fmt(west) }
+        }, compact: true));
+        body.Add(MakeSpacer(60));
+
+        body.Add(MakeSectionHeader(Fmt("۳. وضعیت مساحت، اصلاحی معبر و ضوابط ساختمانی")));
         body.Add(MakeTable(
-            new[] { "مساحت وضع موجود", "کسری اصلاحی معبر", "مساحت خالص بلامانع", "سطح اشغال مجاز", "تعداد طبقات مجاز", "حداکثر زیربنای کل" },
+            new[] { Fmt("مساحت وضع موجود"), Fmt("کسری اصلاحی معبر"), Fmt("درصد اصلاحی"), Fmt("مساحت خالص بلامانع") },
             new List<string[]>
             {
-                new[] { Fmt($"{gross:N2} م²"), Fmt($"{ded:N2} م²"), Fmt($"{net:N2} م²"), Fmt($"{occPct:0.#}٪ ({maxFootprint:N1} م²)"), Fmt($"{floors} طبقه"), Fmt($"{maxBuilt:N1} م²") }
+                new[] { Fmt($"{area:N2} مترمربع"), Fmt($"{ded:N2} مترمربع"), Fmt($"{dedPct:N1}٪"), Fmt($"{net:N2} مترمربع") }
             }, compact: true));
+        body.Add(MakeSpacer(40));
 
-        body.Add(MakeSectionHeader("۳. وضعیت معابر، حدود اربعه و تحلیل فنی"));
-        string autoDesc = GeometryAnalysisService.BuildAutoParcelDescription(analysis, persian);
-        if (!string.IsNullOrWhiteSpace(autoDesc))
-        {
-            foreach (var line in autoDesc.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
-                body.Add(MakeParagraph(line, false, 20, "0F172A", "right", 40));
-        }
-        if (!string.IsNullOrWhiteSpace(feature.Notes))
-            body.Add(MakeParagraph(Fmt($"توضیحات تکمیلی: {feature.Notes}"), false, 20, "334155", "right", 60));
-
-        body.Add(MakeSectionHeader("۴. ضوابط اجرایی و امضاهای رسمی"));
-        body.Add(MakeParagraph("• رعایت کامل مقررات ملی ساختمان، ضوابط طرح تفصیلی/هادی، تأمین پارکینگ و نورگیر الزامی است.", false, 19, "334155", "right", 40));
-        body.Add(MakeParagraph("• این دستور نقشه صرفاً جهت تهیه نقشه‌های معماری و سازه بوده و مجوز شروع عملیات ساختمانی محسوب نمی‌شود.", false, 19, "334155", "right", 100));
         body.Add(MakeTable(
-            new[] { "کارشناس شهرسازی / نقشه‌بردار", "مسئول واحد شهرسازی", "شهردار" },
-            new List<string[]> { new[] { "\n\nامضا و مهر", "\n\nامضا و مهر", "\n\nامضا و مهر" } },
-            compact: false));
+            new[] { Fmt("سطح اشغال مجاز"), Fmt("تعداد طبقات مجاز"), Fmt("حداکثر زیربنای کل تقریبی"), Fmt("الزام تامین پارکینگ") },
+            new List<string[]>
+            {
+                new[] { Fmt($"{occupancyPct}٪"), Fmt($"{maxFloors} طبقه روی پیلوت / همکف"), Fmt($"{maxBuildArea:N1} مترمربع"), Fmt("مطابق ضوابط طرح تفصیلی و مبحث ۴") }
+            }, compact: true));
+        body.Add(MakeSpacer(60));
 
-        SaveSimpleDocx(filePath, body);
+        if (feature.Points.Count > 0)
+        {
+            body.Add(MakeSectionHeader(Fmt("۴. خلاصه مختصات UTM گوشه‌های ملک")));
+            var ptRows = feature.Points.Select(pt => new[]
+            {
+                Fmt(pt.Label),
+                Fmt(pt.Easting.ToString("F3", CultureInfo.InvariantCulture)),
+                Fmt(pt.Northing.ToString("F3", CultureInfo.InvariantCulture)),
+                Fmt($"Zone {pt.UtmZone}{(pt.IsNorthernHemisphere ? "N" : "S")}")
+            }).ToList();
+            body.Add(MakeTable(new[] { Fmt("گوشه"), "X (Easting)", "Y (Northing)", Fmt("زون UTM") }, ptRows, compact: true));
+            body.Add(MakeSpacer(60));
+        }
+
+        body.Add(MakeSectionHeader(Fmt("۵. شرایط، تعهدات و ملاحظات فنی")));
+        body.Add(MakeParagraph(Fmt("• اعتبار این برگه صرفاً جهت تهیه نقشه‌های معماری و سازه توسط مهندسان طراح ذی‌صلاح بوده و به‌منزله مجوز شروع عملیات ساختمانی نمی‌باشد."), false, 19, "1E293B", "right", 35));
+        body.Add(MakeParagraph(Fmt("• رعایت دقیق بر و کف، پخ معابر، عقب‌نشینی طرح تفصیلی و مقررات ملی ساختمان در طراحی الزامی است."), false, 19, "1E293B", "right", 35));
+        string autoDesc = GeometryAnalysisService.BuildAutoParcelDescription(analysis, persianDigits);
+        if (!string.IsNullOrWhiteSpace(autoDesc))
+            body.Add(MakeParagraph(Fmt($"• تحلیل موقعیت: {autoDesc.Replace("\r\n", " — ").Replace("\n", " — ")}"), false, 18, "334155", "right", 35));
+        if (!string.IsNullOrWhiteSpace(feature.Notes))
+            body.Add(MakeParagraph(Fmt($"• توضیحات کارشناس: {feature.Notes}"), false, 19, "0F172A", "right", 45));
+        body.Add(MakeSpacer(70));
+
+        if (settings.ShowSignatureBlock)
+            body.Add(BuildCustomSignatureTable(settings, Fmt));
+
+        SaveDocxWithMedia(filePath, body, mediaImages);
     }
 
     /// <summary>
-    /// صدور فرم رسمی «گزارش بازدید کارشناس و بر و کف» در قالب Word (.docx) راست‌به‌چپ
+    /// ۲. صدور فرم رسمی «گزارش بازدید کارشناس و بر و کف» در قالب Word (.docx) راست‌به‌چپ با لوگو، QR، چک‌لیست میدانی و امضاهای سفارشی
     /// </summary>
     public static void ExportInspectionFormDocx(
         string filePath,
@@ -634,160 +886,238 @@ public static class WordReportService
         CadRenderModel? cadModel,
         IReadOnlyList<SurveyFeature>? allFeatures = null)
     {
-        bool persian = persianDigits;
-        string Fmt(string s) => persian ? PersianTextHelper.ToPersianDigits(s) : s;
-        string org = string.IsNullOrWhiteSpace(settings.EngineerOrCompany) ? "شهرداری بریس — واحد شهرسازی و کنترل ساختمان" : settings.EngineerOrCompany;
-        string dateStr = PersianTextHelper.GetTodayShamsi(persian);
+        _activeFont = string.IsNullOrWhiteSpace(settings.ReportFontName) ? "B Nazanin" : settings.ReportFontName.Trim();
+        string Fmt(string s) => persianDigits ? PersianTextHelper.ToPersianDigits(s) : s;
+        var mediaImages = new List<(string relId, string fileName, byte[] bytes)>();
 
+        double area = settings.UseGroundArea ? feature.Metrics.GroundAreaSqMeters : feature.Metrics.PlanarAreaSqMeters;
+        var (north, south, east, west, streetW) = ResolveAutoLegalContext(feature, cadModel, allFeatures);
         var analysis = GeometryAnalysisService.AnalyzeParcelContext(feature, allFeatures ?? Array.Empty<SurveyFeature>(), cadModel);
-        double gross = settings.UseGroundArea ? feature.Metrics.GroundAreaSqMeters : feature.Metrics.PlanarAreaSqMeters;
-        double perim = settings.UseGroundArea ? feature.Metrics.GroundPerimeterMeters : feature.Metrics.PlanarPerimeterMeters;
-        double ded = Math.Min(gross, feature.ReformAreaSqMeters);
-        double net = Math.Max(0, gross - ded);
 
         var body = new XElement(W + "body");
-        body.Add(MakeParagraph(Fmt(org), true, 28, "1E3A5F", "center", 40));
-        body.Add(MakeParagraph("فرم گزارش بازدید کارشناس، وضع موجود و کنترل بر و کف", true, 26, "0F172A", "center", 60));
-        body.Add(MakeParagraph(Fmt($"تاریخ بازدید: {dateStr}   |   شماره پرونده: {(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "................" : feature.ParcelNumber)}"), false, 20, "475569", "center", 120));
+        body.Add(BuildFormalDocxHeader(
+            feature, settings,
+            "فرم رسمی گزارش بازدید میدانی کارشناس و تعیین بر و کف",
+            $"کد محدوده: {feature.Name}  |  مالک: {feature.EffectiveOwnerName}",
+            Fmt, mediaImages));
+        body.Add(MakeSpacer(70));
 
-        body.Add(MakeSectionHeader("۱. اطلاعات مالک و مشخصات برداشت UTM"));
+        body.Add(MakeSectionHeader(Fmt("۱. اطلاعات پایه ملک و بازدید میدانی")));
         body.Add(MakeTable(null, new List<string[]>
         {
-            new[] { "مالک / متصرف:", Fmt(feature.EffectiveOwnerName), "شماره تماس:", Fmt(string.IsNullOrWhiteSpace(feature.PhoneNumber) ? "—" : feature.PhoneNumber) },
-            new[] { "پلاک / قطعه:", Fmt(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "—" : feature.ParcelNumber), "کاربری طرح:", Fmt(string.IsNullOrWhiteSpace(feature.LandUse) ? "—" : feature.LandUse) },
-            new[] { "مساحت برداشت‌شده:", Fmt($"{gross:N2} مترمربع"), "محیط کل:", Fmt($"{perim:N2} متر") },
-            new[] { "کسری معبر / اصلاحی:", Fmt($"{ded:N2} مترمربع"), "مساحت بلامانع:", Fmt($"{net:N2} مترمربع") }
+            new[] { Fmt("نام مالک / متقاضی"), Fmt(feature.EffectiveOwnerName), Fmt("شماره پلاک ثبتی"), Fmt(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "—" : feature.ParcelNumber) },
+            new[] { Fmt("مساحت برداشت‌شده"), Fmt($"{area:N2} مترمربع"), Fmt("محیط کل"), Fmt($"{feature.Metrics.GroundPerimeterMeters:N2} متر") },
+            new[] { Fmt("کاربری فعلی / مصوب"), Fmt(string.IsNullOrWhiteSpace(feature.LandUse) ? "—" : feature.LandUse), Fmt("عرض معبر برداشت‌شده"), Fmt(streetW > 0 ? $"{streetW:N1} متر" : "نیاز به برداشت میدانی") },
+            new[] { Fmt("کسری اصلاحی معبر"), Fmt(feature.ReformAreaSqMeters > 0.01 ? $"{feature.ReformAreaSqMeters:N2} مترمربع" : "ندارد / صفر"), Fmt("نشانی"), Fmt(string.IsNullOrWhiteSpace(feature.Address) ? "—" : feature.Address) }
         }, compact: true));
+        body.Add(MakeSpacer(60));
 
-        body.Add(MakeSectionHeader("۲. وضعیت فعلی عرصه و مدارک مالکیت (تکمیل در محل)"));
-        body.Add(MakeParagraph("وضعیت فعلی زمین:   ☐ زمین بایر    ☐ دارای حصارکشی    ☐ دارای بنای قدیم    ☐ در حال احداث    ☐ خلاف ساختمانی (ماده ۱۰۰)", false, 20, "0F172A", "right", 50));
-        body.Add(MakeParagraph("مدرک مالکیت:   ☐ سند رسمی شش‌دانگ    ☐ گواهی شورای شهر و تعهد محضری (مستثنیات)    ☐ قرارداد واگذاری بنیاد مسکن    ☐ قولنامه عادی", false, 20, "0F172A", "right", 70));
-
-        body.Add(MakeSectionHeader("۳. تحلیل مکانی، حدود اربعه و سوابق بازدید"));
-        string autoDesc = GeometryAnalysisService.BuildAutoParcelDescription(analysis, persian);
-        if (!string.IsNullOrWhiteSpace(autoDesc))
+        body.Add(MakeSectionHeader(Fmt("۲. حدود اربعه و مجاورین")));
+        body.Add(MakeTable(new[] { Fmt("جهت"), Fmt("وضعیت همجواری و حدود") }, new List<string[]>
         {
-            foreach (var line in autoDesc.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
-                body.Add(MakeParagraph(line, false, 20, "0F172A", "right", 40));
-        }
-        if (feature.InspectionHistory.Count > 0)
+            new[] { Fmt("شمالاً"), Fmt(north) },
+            new[] { Fmt("جنوباً"), Fmt(south) },
+            new[] { Fmt("شرقاً"), Fmt(east) },
+            new[] { Fmt("غرباً"), Fmt(west) }
+        }, compact: true));
+        body.Add(MakeSpacer(60));
+
+        if (feature.Metrics.Edges.Count > 0)
         {
-            var histRows = feature.InspectionHistory.Select(h => new[] { Fmt(h.DateShamsi), Fmt(h.Stage), Fmt(h.ViolationSummary), Fmt(h.Notes) }).ToList();
-            body.Add(MakeTable(new[] { "تاریخ", "مرحله", "خلاصه وضعیت / تخلف", "توضیحات" }, histRows, compact: true));
+            body.Add(MakeSectionHeader(Fmt("۳. جدول ابعاد اضلاع و آزیموت")));
+            var edgeRows = feature.Metrics.Edges.Select(e => new[]
+            {
+                Fmt(e.EdgeName),
+                Fmt($"{e.GroundLengthMeters:N2} متر"),
+                Fmt($"{e.PlanarLengthMeters:N2} متر"),
+                Fmt($"{e.AzimuthDegrees:F1}°")
+            }).ToList();
+            body.Add(MakeTable(new[] { Fmt("ضلع"), Fmt("طول واقعی زمین"), Fmt("طول مسطح"), Fmt("آزیموت") }, edgeRows, compact: true));
+            body.Add(MakeSpacer(60));
         }
 
-        body.Add(MakeSectionHeader("۴. نظریه کارشناس بازدیدکننده و تأیید نهایی"));
-        body.Add(MakeParagraph("شرح مشاهدات میدانی و تذکرات فنی: ..................................................................................................................................................", false, 20, "334155", "right", 100));
-        body.Add(MakeTable(
-            new[] { "امضای مالک / متقاضی", "کارشناس بازدیدکننده", "مسئول واحد شهرسازی" },
-            new List<string[]> { new[] { "\n\nامضا و اثر انگشت", "\n\nامضا و مهر", "\n\nامضا و مهر" } },
-            compact: false));
+        body.Add(MakeSectionHeader(Fmt("۴. چک‌لیست کنترل میدانی و بر و کف")));
+        body.Add(MakeTable(new[] { Fmt("ردیف"), Fmt("موضوع بررسی میدانی"), Fmt("وضعیت / مشاهده کارشناس") }, new List<string[]>
+        {
+            new[] { Fmt("۱"), Fmt("وضعیت فعلی زمین (بایر / دیوارکشی / دارای بنا / تخریبی)"), Fmt("□ بایر   □ دیوارکشی   □ دارای بنا   □ سایر: ...............") },
+            new[] { Fmt("۲"), Fmt("انطباق ابعاد وضع موجود با نقشه UTM و طرح تفصیلی"), Fmt("□ منطبق   □ دارای مغایرت به شرح زیر") },
+            new[] { Fmt("۳"), Fmt("تداخل با طرح تعریض معبر و عقب‌نشینی"), Fmt(feature.ReformAreaSqMeters > 0.01 ? $"دارای {feature.ReformAreaSqMeters:N2} مترمربع اصلاحی" : "□ ندارد   □ دارد (به میزان ......... متر)") },
+            new[] { Fmt("۴"), Fmt("وضعیت همجواری و نبود تعارض با پلاک‌های مجاور"), Fmt("□ بلامعارض   □ دارای تداخل / نیاز به بررسی ثبتی") },
+            new[] { Fmt("۵"), Fmt("کد ارتفاعی کف تمام‌شده نسبت به آکس معبر مجاور"), Fmt("............. سانتی‌متر (بالاتر / پایین‌تر از معبر)") }
+        }, compact: true));
+        body.Add(MakeSpacer(60));
 
-        SaveSimpleDocx(filePath, body);
+        body.Add(MakeSectionHeader(Fmt("۵. نظریه و گزارش تکمیلی کارشناس بازدیدکننده")));
+        string autoDesc = GeometryAnalysisService.BuildAutoParcelDescription(analysis, persianDigits);
+        string expertText = string.Join("\n", new[] { autoDesc, feature.Notes }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        var expertParas = new List<XElement>();
+        if (!string.IsNullOrWhiteSpace(expertText))
+        {
+            foreach (var line in expertText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+                expertParas.Add(MakeParagraph(Fmt(line), false, 19, "0F172A", "right", 35));
+        }
+        else
+        {
+            expertParas.Add(MakeParagraph(" ", false, 19, "0F172A", "right", 140));
+            expertParas.Add(MakeParagraph(" ", false, 19, "0F172A", "right", 140));
+        }
+        body.Add(new XElement(W + "tbl",
+            new XElement(W + "tblPr",
+                new XElement(W + "tblW", new XAttribute(W + "w", "5000"), new XAttribute(W + "type", "pct")),
+                new XElement(W + "bidiVisual"),
+                new XElement(W + "tblBorders",
+                    MakeBorder("top", "94A3B8", "6"), MakeBorder("bottom", "94A3B8", "6"),
+                    MakeBorder("left", "94A3B8", "6"), MakeBorder("right", "94A3B8", "6"))),
+            new XElement(W + "tr", MakeRichCell(expertParas, 5000, "FFFFFF", "top"))));
+        body.Add(MakeSpacer(70));
+
+        if (settings.ShowSignatureBlock)
+            body.Add(BuildCustomSignatureTable(settings, Fmt));
+
+        SaveDocxWithMedia(filePath, body, mediaImages);
     }
 
-
-    /// <summary>تولید فرم رسمی Word «پاسخ استعلام کاربری و وضعیت تعریض» (برای دفترخانه، ثبت اسناد، بنیاد مسکن و بانک)</summary>
+    /// <summary>
+    /// ۳. صدور فرم رسمی «پاسخ استعلام کاربری و وضعیت تعریض» در قالب Word (.docx) راست‌به‌چپ با لوگو، QR، جدول کسری اصلاحی و امضاهای سفارشی
+    /// </summary>
     public static void ExportLandUseInquiryDocx(
         string filePath,
         SurveyFeature feature,
         PrintSettings settings, bool persianDigits,
         CadRenderModel? cadModel,
-        IReadOnlyList<SurveyFeature>? allFeatures = null,
-        string? recipientTitle = null)
+        IReadOnlyList<SurveyFeature>? allFeatures = null)
     {
-        bool persian = persianDigits;
-        string Fmt(string s) => persian ? PersianTextHelper.ToPersianDigits(s) : s;
-        string org = string.IsNullOrWhiteSpace(settings.EngineerOrCompany) ? "شهرداری بریس — واحد شهرسازی و معماری" : settings.EngineerOrCompany;
-        string dateStr = PersianTextHelper.GetTodayShamsi(persian);
-        string to = string.IsNullOrWhiteSpace(recipientTitle) ? "ریاست محترم اداره ثبت اسناد و املاک / دفتر اسناد رسمی" : recipientTitle;
+        _activeFont = string.IsNullOrWhiteSpace(settings.ReportFontName) ? "B Nazanin" : settings.ReportFontName.Trim();
+        string Fmt(string s) => persianDigits ? PersianTextHelper.ToPersianDigits(s) : s;
+        var mediaImages = new List<(string relId, string fileName, byte[] bytes)>();
 
-        var analysis = GeometryAnalysisService.AnalyzeParcelContext(feature, allFeatures ?? Array.Empty<SurveyFeature>(), cadModel);
-        var frontage = CadToolsService.AnalyzeParcelFrontage(feature, cadModel);
         double gross = settings.UseGroundArea ? feature.Metrics.GroundAreaSqMeters : feature.Metrics.PlanarAreaSqMeters;
         double ded = Math.Min(gross, feature.ReformAreaSqMeters);
         double net = Math.Max(0, gross - ded);
-        int zone = feature.Points.FirstOrDefault()?.UtmZone ?? 41;
-        string jam = feature.Points.Count > 0
-            ? JamDeedPlacementService.BuildJamCode(feature.Metrics.CentroidX, feature.Metrics.CentroidY, zone)
-            : "—";
+        double dedPct = gross > 0.01 ? (ded / gross) * 100.0 : 0.0;
+        var (north, south, east, west, streetW) = ResolveAutoLegalContext(feature, cadModel, allFeatures);
+        var analysis = GeometryAnalysisService.AnalyzeParcelContext(feature, allFeatures ?? Array.Empty<SurveyFeature>(), cadModel);
+
+        string landUse = string.IsNullOrWhiteSpace(feature.LandUse) ? "مسکونی (بر اساس طرح تفصیلی مصوب)" : feature.LandUse;
+        string statusText = ded > 0.01
+            ? $"ملک دارای {ded:N2} مترمربع ({dedPct:N1}٪) قرارگیری در طرح تعریض / اصلاحی معبر بوده و مساحت خالص بلامانع پس از کسر اصلاحی برابر {net:N2} مترمربع می‌باشد."
+            : $"ملک فاقد تداخل با طرح تعریض معبر بوده و کل مساحت {gross:N2} مترمربع بلامانع تشخیص داده شد.";
 
         var body = new XElement(W + "body");
-        body.Add(MakeParagraph("بسمه تعالی", true, 22, "0F172A", "center", 30));
-        body.Add(MakeParagraph(Fmt(org), true, 28, "1E3A5F", "center", 40));
-        body.Add(MakeParagraph("برگه رسمی پاسخ استعلام کاربری، ضوابط طرح و وضعیت تعریض ملک", true, 25, "0F172A", "center", 60));
-        body.Add(MakeParagraph(Fmt($"تاریخ: {dateStr}   |   شماره نامه: ................   |   پیوست: نقشه UTM"), false, 20, "475569", "center", 100));
+        body.Add(BuildFormalDocxHeader(
+            feature, settings,
+            "پاسخ رسمی استعلام کاربری، وضعیت طرح تفصیلی و تعریض معبر",
+            $"شماره پلاک / پرونده: {(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? feature.Name : feature.ParcelNumber)}",
+            Fmt, mediaImages));
+        body.Add(MakeSpacer(70));
 
-        body.Add(MakeParagraph($"مخاطب محترم: {to}", true, 22, "1E293B", "right", 60));
+        body.Add(MakeParagraph(Fmt("با سلام و احترام؛"), true, 21, "0F172A", "right", 40));
         body.Add(MakeParagraph(
-            "با سلام و احترام؛ عطف به استعلام واصله و پس از بررسی نقشه UTM ارائه‌شده و تطبیق آن با نقشه‌های مصوب طرح هادی / تفصیلی و بازدید فنی، وضعیت ملک به شرح زیر اعلام می‌گردد:",
-            false, 20, "334155", "right", 100));
+            Fmt($"عطف به درخواست / استعلام واصله در خصوص ملک متعلق به جناب/سرکار «{feature.EffectiveOwnerName}» به شماره پلاک/کد «{(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? feature.Name : feature.ParcelNumber)}»، پس از انطباق نقشه UTM ارائه شده با نقشه‌های مصوب طرح تفصیلی و بازدید فنی، وضعیت کاربری و تعریض ملک به شرح جداول زیر اعلام می‌گردد:"),
+            false, 20, "1E293B", "right", 70));
 
-        body.Add(MakeSectionHeader("۱. مشخصات هویتی و جغرافیایی ملک"));
+        body.Add(MakeSectionHeader(Fmt("۱. مشخصات ملک و کاربری مصوب طرح تفصیلی")));
         body.Add(MakeTable(null, new List<string[]>
         {
-            new[] { "نام مالک / متقاضی", Fmt(string.IsNullOrWhiteSpace(feature.EffectiveOwnerName) ? "—" : feature.EffectiveOwnerName), "پلاک ثبتی / قطعه", Fmt(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "—" : feature.ParcelNumber) },
-            new[] { "کد جام (مرکز ملک)", Fmt(jam), "محله / نشانی", Fmt(string.IsNullOrWhiteSpace(feature.Address) ? (string.IsNullOrWhiteSpace(feature.GroupName) ? "—" : feature.GroupName) : feature.Address) },
-            new[] { "کاربری در طرح مصوب", Fmt(string.IsNullOrWhiteSpace(feature.LandUse) ? "مسکونی (بر اساس نقشه طرح)" : feature.LandUse), "موقعیت و نوع قطعه", Fmt(frontage.ParcelType) },
-            new[] { "مساحت کل (وضع موجود)", Fmt($"{gross:F2} مترمربع"), "مجموع طول بَرِ معبر", Fmt($"{frontage.TotalFrontageMeters:F2} متر") }
-        }));
+            new[] { Fmt("نام مالک / متقاضی"), Fmt(feature.EffectiveOwnerName), Fmt("شماره پلاک ثبتی"), Fmt(string.IsNullOrWhiteSpace(feature.ParcelNumber) ? "—" : feature.ParcelNumber) },
+            new[] { Fmt("کاربری مصوب"), Fmt(landUse), Fmt("عرض معبر مجاور"), Fmt(streetW > 0 ? $"{streetW:N1} متر" : "مطابق طرح تفصیلی") },
+            new[] { Fmt("کد محدوده / پرونده"), Fmt(feature.Name), Fmt("وضعیت پرونده"), Fmt(string.IsNullOrWhiteSpace(feature.CaseStatus) ? "در حال بررسی" : feature.CaseStatus) },
+            new[] { Fmt("نشانی ملک"), Fmt(string.IsNullOrWhiteSpace(feature.Address) ? "—" : feature.Address), Fmt("محیط ملک"), Fmt($"{feature.Metrics.GroundPerimeterMeters:N2} متر") }
+        }, compact: true));
+        body.Add(MakeSpacer(60));
 
-        body.Add(MakeSectionHeader("۲. وضعیت تعریض، اصلاحی معبر و مساحت باقیمانده"));
-        string encStatus = ded > 0.05
-            ? $"ملک دارای کسری اصلاحی / تعریض به میزان {ded:F2} مترمربع بوده و مساحت خالص بلامانع پس از رعایت بر اصلاحی برابر با {net:F2} مترمربع می‌باشد."
-            : "بر اساس انطباق فعلی، ملک در مسیر تعریض معبر مصوب قرار ندارد و کل مساحت وضع موجود بلامانع است.";
-        body.Add(MakeParagraph(Fmt(encStatus), true, 20, ded > 0.05 ? "B91C1C" : "047857", "right", 80));
-
+        body.Add(MakeSectionHeader(Fmt("۲. جدول وضعیت مساحت و میزان قرارگیری در طرح تعریض معبر")));
         body.Add(MakeTable(
-            new[] { "شرح", "مساحت کل (مترمربع)", "میزان در مسیر تعریض", "مساحت خالص باقیمانده" },
+            new[] { Fmt("مساحت کل وضع موجود"), Fmt("مساحت در مسیر تعریض (اصلاحی)"), Fmt("درصد کسری اصلاحی"), Fmt("مساحت خالص باقی‌مانده") },
             new List<string[]>
             {
-                new[] { "ارقام قطعی فنی", Fmt($"{gross:F2}"), Fmt($"{ded:F2}"), Fmt($"{net:F2}") }
-            }));
+                new[] { Fmt($"{gross:N2} مترمربع"), Fmt($"{ded:N2} مترمربع"), Fmt($"{dedPct:N1}٪"), Fmt($"{net:N2} مترمربع") }
+            }, compact: true));
+        body.Add(MakeSpacer(50));
 
-        body.Add(MakeSectionHeader("۳. مختصات UTM گوشه‌های ملک"));
-        var ptRows = feature.Points.Select((pt, idx) => new[]
+        body.Add(MakeParagraph(Fmt($"نتیجه بررسی طرح تعریض: {statusText}"), true, 20, ded > 0.01 ? "B45309" : "047857", "right", 60));
+
+        body.Add(MakeSectionHeader(Fmt("۳. حدود اربعه ملک بر اساس برداشت UTM")));
+        body.Add(MakeTable(new[] { Fmt("جهت"), Fmt("شرح حد") }, new List<string[]>
         {
-            Fmt((idx + 1).ToString()),
-            pt.Label,
-            Fmt(pt.Easting.ToString("F3")),
-            Fmt(pt.Northing.ToString("F3")),
-            $"{pt.UtmZone}{(pt.IsNorthernHemisphere ? "N" : "S")}"
-        }).ToList();
-        body.Add(MakeTable(new[] { "ردیف", "نقطه", "X (Easting)", "Y (Northing)", "زون" }, ptRows, compact: true));
+            new[] { Fmt("شمالاً"), Fmt(north) },
+            new[] { Fmt("جنوباً"), Fmt(south) },
+            new[] { Fmt("شرقاً"), Fmt(east) },
+            new[] { Fmt("غرباً"), Fmt(west) }
+        }, compact: true));
+        body.Add(MakeSpacer(60));
 
-        body.Add(MakeSectionHeader("۴. تذکرات و امضاهای رسمی"));
-        body.Add(MakeParagraph(
-            "• این پاسخ صرفاً از نظر ضوابط شهرسازی و کاربری مصوب معتبر بوده و هیچ‌گونه حقی در خصوص مالکیت ایجاد نمی‌نماید.\n• هرگونه عملیات ساختمانی منوط به اخذ پروانه ساختمانی و رعایت دقیق بر و کف مصوب شهرداری است.",
-            false, 19, "475569", "right", 90));
-        body.Add(MakeTable(
-            new[] { "کارشناس شهرسازی / نقشه‌بردار", "مسئول واحد شهرسازی", "شهردار / مقام مجاز" },
-            new List<string[]> { new[] { "\n\nامضا و مهر", "\n\nامضا و مهر", "\n\nامضا و مهر" } },
-            compact: false));
+        body.Add(MakeSectionHeader(Fmt("۴. ملاحظات حقوقی و فنی")));
+        body.Add(MakeParagraph(Fmt("• این پاسخ استعلام صرفاً ناظر بر انطباق فنی نقشه UTM با کاربری طرح تفصیلی و خطوط تعریض معابر بوده و هیچ‌گونه حق مالکیتی ایجاد یا نفی نمی‌نماید."), false, 19, "1E293B", "right", 35));
+        body.Add(MakeParagraph(Fmt("• هرگونه ساخت‌وساز، تفکیک یا تغییر کاربری منوط به طی مراحل قانونی، رعایت اصلاحی معبر و اخذ پروانه معتبر از شهرداری است."), false, 19, "1E293B", "right", 35));
+        string autoDesc = GeometryAnalysisService.BuildAutoParcelDescription(analysis, persianDigits);
+        if (!string.IsNullOrWhiteSpace(autoDesc))
+            body.Add(MakeParagraph(Fmt($"• تحلیل فنی تکمیلی: {autoDesc.Replace("\r\n", " — ").Replace("\n", " — ")}"), false, 18, "334155", "right", 35));
+        if (!string.IsNullOrWhiteSpace(feature.Notes))
+            body.Add(MakeParagraph(Fmt($"• توضیحات تکمیلی: {feature.Notes}"), false, 19, "0F172A", "right", 45));
+        body.Add(MakeSpacer(70));
 
-        SaveSimpleDocx(filePath, body);
+        if (settings.ShowSignatureBlock)
+            body.Add(BuildCustomSignatureTable(settings, Fmt));
+
+        SaveDocxWithMedia(filePath, body, mediaImages);
     }
 
-    private static void SaveSimpleDocx(string filePath, XElement body)
+    private static void SaveDocxWithMedia(string filePath, XElement body, List<(string relId, string fileName, byte[] bytes)> mediaImages)
     {
+        if (File.Exists(filePath)) File.Delete(filePath);
+
         body.Add(new XElement(W + "sectPr",
             new XElement(W + "pgSz", new XAttribute(W + "w", "11906"), new XAttribute(W + "h", "16838")),
             new XElement(W + "pgMar",
                 new XAttribute(W + "top", "720"), new XAttribute(W + "right", "720"),
                 new XAttribute(W + "bottom", "720"), new XAttribute(W + "left", "720")),
+            new XElement(W + "pgBorders",
+                new XAttribute(W + "offsetFrom", "page"),
+                new XElement(W + "top", new XAttribute(W + "val", "double"), new XAttribute(W + "sz", "6"), new XAttribute(W + "space", "18"), new XAttribute(W + "color", "1E3A5F")),
+                new XElement(W + "left", new XAttribute(W + "val", "double"), new XAttribute(W + "sz", "6"), new XAttribute(W + "space", "18"), new XAttribute(W + "color", "1E3A5F")),
+                new XElement(W + "bottom", new XAttribute(W + "val", "double"), new XAttribute(W + "sz", "6"), new XAttribute(W + "space", "18"), new XAttribute(W + "color", "1E3A5F")),
+                new XElement(W + "right", new XAttribute(W + "val", "double"), new XAttribute(W + "sz", "6"), new XAttribute(W + "space", "18"), new XAttribute(W + "color", "1E3A5F"))),
             new XElement(W + "bidi")));
 
-        var docXml = new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(W + "document", new XAttribute(XNamespace.Xmlns + "w", W), body));
+        var docXml = new XDocument(new XDeclaration("1.0", "UTF-8", "yes"),
+            new XElement(W + "document",
+                new XAttribute(XNamespace.Xmlns + "w", W),
+                new XAttribute(XNamespace.Xmlns + "r", R),
+                new XAttribute(XNamespace.Xmlns + "wp", Wp),
+                new XAttribute(XNamespace.Xmlns + "a", A),
+                new XAttribute(XNamespace.Xmlns + "pic", Pic),
+                body));
 
-        if (File.Exists(filePath)) File.Delete(filePath);
         using var zip = ZipFile.Open(filePath, ZipArchiveMode.Create);
         WriteEntry(zip, "[Content_Types].xml",
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>");
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+            "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+            "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+            "<Default Extension=\"png\" ContentType=\"image/png\"/>" +
+            "<Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>" +
+            "<Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/>" +
+            "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
+            "</Types>");
         WriteEntry(zip, "_rels/.rels",
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-        WriteEntry(zip, "word/_rels/document.xml.rels",
-            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"/>");
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+            "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>" +
+            "</Relationships>");
+
+        var docRels = new StringBuilder();
+        docRels.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        docRels.Append("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
+        foreach (var img in mediaImages)
+        {
+            docRels.Append($"<Relationship Id=\"{img.relId}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/{img.fileName}\"/>");
+            var entry = zip.CreateEntry($"word/media/{img.fileName}", CompressionLevel.Optimal);
+            using var s = entry.Open();
+            s.Write(img.bytes, 0, img.bytes.Length);
+        }
+        docRels.Append("</Relationships>");
+        WriteEntry(zip, "word/_rels/document.xml.rels", docRels.ToString());
         WriteEntry(zip, "word/document.xml", docXml.ToString(SaveOptions.DisableFormatting));
     }
-
 }

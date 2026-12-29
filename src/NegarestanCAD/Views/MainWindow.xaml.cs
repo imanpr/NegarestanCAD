@@ -33,7 +33,8 @@ public partial class MainWindow : Window
     private bool _hasUnsavedChanges;
     private LandUseMatchInfo? _lastLandUseMatch;
 
-    private WorkspaceViewMode _currentViewMode = WorkspaceViewMode.SplitBoth;
+    private WorkspaceViewMode _currentViewMode = WorkspaceViewMode.SatelliteOnly;
+    private readonly DispatcherTimer _overlapDebounceTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private bool _isSyncingViewports;
     private bool _isInitializingUi = true;
     private bool _isUpdatingFeatureUi;
@@ -115,6 +116,11 @@ public partial class MainWindow : Window
         SatelliteMap.ClearAllPinsRequested += ClearAllPinsOnly;
 
         _autoSaveTimer.Tick += (_, _) => RunAutoSaveBackup();
+        _overlapDebounceTimer.Tick += (_, _) =>
+        {
+            _overlapDebounceTimer.Stop();
+            RunOverlapDetectionNow();
+        };
         App.ExternalLaunchReceived += OnExternalLaunchReceived;
 
         ApplyPersistentSettingsToUi();
@@ -170,6 +176,7 @@ public partial class MainWindow : Window
             _printSettings.EngineerLicenseNumber = _appSettings.DefaultLicenseNumber;
         if (!string.IsNullOrWhiteSpace(_appSettings.DefaultLogoPath) && File.Exists(_appSettings.DefaultLogoPath))
             _printSettings.LogoPath = _appSettings.DefaultLogoPath;
+        SyncPrintSettingsFromAppSettings(_printSettings);
         _printSettings.SatelliteProvider = _appSettings.DefaultSatelliteProvider;
 
         CadCanvas.IsDarkBackground = _appSettings.IsDarkCanvas;
@@ -200,7 +207,10 @@ public partial class MainWindow : Window
             _autoSaveTimer.Start();
         }
 
-        SetViewMode(_cadModel == null ? WorkspaceViewMode.SatelliteOnly : _appSettings.DefaultViewMode);
+        if (_cadModel == null)
+            SetViewMode(WorkspaceViewMode.SatelliteOnly);
+        else
+            SetViewMode(_currentViewMode);
     }
 
     private int ActiveUtmZone => CmbUtmZone.SelectedItem is int z ? z : 41;
@@ -232,7 +242,7 @@ public partial class MainWindow : Window
         string name = string.IsNullOrWhiteSpace(_currentProjectPath)
             ? "پروژه جدید"
             : Path.GetFileName(_currentProjectPath);
-        Title = $"{star}نگارستان کد v1.8.0 — {name} | شهرداری بریس";
+        Title = $"{star}نگارستان کد v1.9.0 — {name} | شهرداری بریس";
     }
 
     private bool ConfirmSaveIfDirty(string actionLabel)
@@ -286,6 +296,40 @@ public partial class MainWindow : Window
         }
     }
 
+    private void MainWindow_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            bool supported = files != null && files.Any(f =>
+            {
+                string ext = Path.GetExtension(f).ToLowerInvariant();
+                return ext is ".dwg" or ".dxf" or ".cadproj";
+            });
+            e.Effects = supported ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        }
+    }
+
+    private async void MainWindow_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+        string? file = files?.FirstOrDefault(File.Exists);
+        if (string.IsNullOrWhiteSpace(file)) return;
+
+        string ext = Path.GetExtension(file).ToLowerInvariant();
+        if (ext == ".cadproj")
+        {
+            if (!ConfirmSaveIfDirty("باز کردن پروژه جدید")) return;
+            await LoadProjectFromPathAsync(file);
+        }
+        else if (ext is ".dwg" or ".dxf")
+        {
+            await LoadCadFromPathAsync(file, autoSwitchToSplit: true);
+        }
+    }
+
     private void UpdateUndoRedoButtons()
     {
         BtnUndo.IsEnabled = _undoManager.CanUndo;
@@ -305,6 +349,7 @@ public partial class MainWindow : Window
         _pins.Clear();
         _pins.AddRange(snapshot.Pins);
 
+        _isFeatureSelectionCleared = false;
         _activeFeature = _features.FirstOrDefault(f => f.Id == snapshot.ActiveFeatureId) ?? _features[0];
         RefreshFeatureFilter();
         LstFeatures.SelectedItem = _activeFeature;
@@ -337,9 +382,10 @@ public partial class MainWindow : Window
 
     private ProjectDocument BuildCurrentProjectDocument() => new()
     {
-        FormatVersion = "1.7",
+        FormatVersion = "1.9",
         ProjectName = _printSettings.ProjectTitle,
         LinkedCadFilePath = _cadModel?.FilePath,
+        SavedViewMode = _currentViewMode,
         UtmZone = ActiveUtmZone,
         IsNorthernHemisphere = ActiveIsNorthern,
         Points = _activeFeature.Points.ToList(),
@@ -405,6 +451,11 @@ public partial class MainWindow : Window
         if (!_isInitializingUi) RefreshFeatureFilter();
     }
 
+    private void CmbAreaFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isInitializingUi) RefreshFeatureFilter();
+    }
+
     private void RefreshFeatureFilter()
     {
         string q = NormalizeFa(TxtFeatureSearch.Text);
@@ -425,6 +476,10 @@ public partial class MainWindow : Window
         }
 
         var filtered = ApplyGroupFilter(seq);
+        int areaIdx = CmbAreaFilter?.SelectedIndex ?? 0;
+        if (areaIdx == 1) filtered = filtered.Where(f => f.Metrics.GroundAreaSqMeters > 0 && f.Metrics.GroundAreaSqMeters < 200.0).ToList();
+        else if (areaIdx == 2) filtered = filtered.Where(f => f.Metrics.GroundAreaSqMeters >= 200.0 && f.Metrics.GroundAreaSqMeters <= 500.0).ToList();
+        else if (areaIdx == 3) filtered = filtered.Where(f => f.Metrics.GroundAreaSqMeters > 500.0).ToList();
         int sortIdx = CmbFeatureSort?.SelectedIndex ?? 0;
         filtered = sortIdx switch
         {
@@ -434,7 +489,14 @@ public partial class MainWindow : Window
             _ => filtered.OrderByDescending(f => f.CreatedAtUtc).ToList()
         };
 
+        bool prevUpdating = _isUpdatingFeatureUi;
+        _isUpdatingFeatureUi = true;
         LstFeatures.ItemsSource = filtered;
+        if (!_isFeatureSelectionCleared && _activeFeature != null && filtered.Contains(_activeFeature))
+            LstFeatures.SelectedItem = _activeFeature;
+        else if (_isFeatureSelectionCleared)
+            LstFeatures.SelectedItem = null;
+        _isUpdatingFeatureUi = prevUpdating;
         TxtFeatureSearchCount.Text = filtered.Count == _features.Count
             ? $"{_features.Count} مورد"
             : $"{filtered.Count} از {_features.Count}";
@@ -488,7 +550,14 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(q))
         {
             var filtered = ApplyGroupFilter(_features);
+            bool prevUpdating = _isUpdatingFeatureUi;
+            _isUpdatingFeatureUi = true;
             LstFeatures.ItemsSource = filtered;
+            if (!_isFeatureSelectionCleared && _activeFeature != null && filtered.Contains(_activeFeature))
+                LstFeatures.SelectedItem = _activeFeature;
+            else if (_isFeatureSelectionCleared)
+                LstFeatures.SelectedItem = null;
+            _isUpdatingFeatureUi = prevUpdating;
             TxtFeatureSearchCount.Text = filtered.Count == _features.Count ? $"{_features.Count} مورد" : $"{filtered.Count} از {_features.Count}";
         }
         else RefreshFeatureFilter();
@@ -562,17 +631,30 @@ public partial class MainWindow : Window
         _isUpdatingFeatureUi = false;
     }
 
+    private void SetActiveFeature(SurveyFeature feature, bool refreshFilter = false, bool recalculate = true)
+    {
+        if (feature == null) return;
+        _isFeatureSelectionCleared = false;
+        _activeFeature = feature;
+        if (refreshFilter)
+            RefreshFeatureFilter();
+        bool prevUpdating = _isUpdatingFeatureUi;
+        _isUpdatingFeatureUi = true;
+        LstFeatures.SelectedItem = feature;
+        LstFeatures.ScrollIntoView(feature);
+        _isUpdatingFeatureUi = prevUpdating;
+        CadCanvas.SelectedPointIndex = -1;
+        SatelliteMap.SelectedPointIndex = -1;
+        SyncActiveFeatureEditors();
+        if (recalculate)
+            RecalculateAndRefresh(recalculateAllFeatures: false);
+    }
+
     private void SelectFeatureById(string featureId)
     {
         var found = _features.FirstOrDefault(f => f.Id == featureId);
         if (found == null) return;
-        _isFeatureSelectionCleared = false;
-        _activeFeature = found;
-        _isUpdatingFeatureUi = true;
-        LstFeatures.SelectedItem = found;
-        _isUpdatingFeatureUi = false;
-        SyncActiveFeatureEditors();
-        RecalculateAndRefresh(recalculateAllFeatures: false);
+        SetActiveFeature(found);
     }
 
     private void BtnAddFeature_Click(object sender, RoutedEventArgs e) => CreateNewFeature(focusNameBox: true);
@@ -590,13 +672,7 @@ public partial class MainWindow : Window
             IsClosedPolygon = true
         };
         _features.Add(feat);
-        _activeFeature = feat;
-        RefreshFeatureFilter();
-        _isUpdatingFeatureUi = true;
-        LstFeatures.SelectedItem = feat;
-        _isUpdatingFeatureUi = false;
-        SyncActiveFeatureEditors();
-        RecalculateAndRefresh(recalculateAllFeatures: false);
+        SetActiveFeature(feat, refreshFilter: true, recalculate: true);
 
         if (focusNameBox)
         {
@@ -660,6 +736,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        AutoSnapshotFeature(_activeFeature, "پیش از افراز و تفکیک قطعه");
+
         RecordUndoSnapshot();
         var src = _activeFeature;
         src.IsVisible = false;
@@ -677,10 +755,7 @@ public partial class MainWindow : Window
 
         if (firstCreated != null)
         {
-            _activeFeature = firstCreated;
-            RefreshFeatureFilter();
-            LstFeatures.SelectedItem = firstCreated;
-            SyncActiveFeatureEditors();
+            SetActiveFeature(firstCreated, refreshFilter: true, recalculate: false);
         }
         RecalculateAndRefresh(recalculateAllFeatures: true);
         TxtStatusMeasure.Text = $"✓ افراز با موفقیت به {pieces.Count} قطعه انجام شد (زاویه {win.CutAngleDegrees:0.#}° — Ctrl+Z برای بازگشت)";
@@ -715,14 +790,23 @@ public partial class MainWindow : Window
     private void LstFeatures_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isUpdatingFeatureUi || _isInitializingUi) return;
-        if (LstFeatures.SelectedItem is SurveyFeature selected && !ReferenceEquals(selected, _activeFeature))
+        if (LstFeatures.SelectedItem is SurveyFeature selected && (_isFeatureSelectionCleared || !ReferenceEquals(selected, _activeFeature)))
         {
-            _isFeatureSelectionCleared = false;
-            _activeFeature = selected;
-            CadCanvas.SelectedPointIndex = -1;
-            SatelliteMap.SelectedPointIndex = -1;
-            SyncActiveFeatureEditors();
-            RecalculateAndRefresh(recalculateAllFeatures: false);
+            SetActiveFeature(selected);
+        }
+    }
+
+    private void LstFeatures_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_isUpdatingFeatureUi || _isInitializingUi) return;
+        if (e.OriginalSource is DependencyObject dep)
+        {
+            if (FindAncestor<CheckBox>(dep) != null) return;
+            var item = FindAncestor<ListBoxItem>(dep);
+            if (item?.DataContext is SurveyFeature clicked && (_isFeatureSelectionCleared || !ReferenceEquals(clicked, _activeFeature)))
+            {
+                SetActiveFeature(clicked);
+            }
         }
     }
 
@@ -778,6 +862,7 @@ public partial class MainWindow : Window
         RecordUndoSnapshot();
         int oldIdx = _features.IndexOf(_activeFeature);
         _features.Remove(_activeFeature);
+        _isFeatureSelectionCleared = false;
         _activeFeature = _features[Math.Clamp(oldIdx - 1, 0, _features.Count - 1)];
         RefreshFeatureFilter();
         LstFeatures.SelectedItem = _activeFeature;
@@ -1113,6 +1198,7 @@ public partial class MainWindow : Window
             }
             else
             {
+                _isFeatureSelectionCleared = false;
                 _activeFeature.Points.Clear();
                 _activeFeature.IsClosedPolygon = isClosed;
             }
@@ -1120,6 +1206,7 @@ public partial class MainWindow : Window
         else
         {
             RecordUndoSnapshot();
+            _isFeatureSelectionCleared = false;
             _activeFeature.IsClosedPolygon = isClosed;
         }
 
@@ -1260,7 +1347,7 @@ public partial class MainWindow : Window
             await LoadCadFromPathAsync(dlg.FileName);
     }
 
-    private async Task LoadCadFromPathAsync(string path)
+    private async Task LoadCadFromPathAsync(string path, bool autoSwitchToSplit = true)
     {
         try
         {
@@ -1278,6 +1365,8 @@ public partial class MainWindow : Window
 
             TxtLoadedCadFile.Text = $"{_cadModel.FileName} ({_cadModel.TotalEntityCount:N0} المان)";
             RefreshLayerList();
+            if (autoSwitchToSplit)
+                SetViewMode(WorkspaceViewMode.SplitBoth);
             RecalculateAndRefresh(recalculateAllFeatures: false);
 
             var (cx, cy, mpp) = CadCanvas.GetViewportCenterAndMetersPerPixel();
@@ -1375,6 +1464,7 @@ public partial class MainWindow : Window
             _georeferencedOverlays.AddRange(doc.GeoreferencedOverlays ?? new List<GeoreferencedImageOverlay>());
             SyncGeoreferencedOverlaysToCanvases();
 
+            _isFeatureSelectionCleared = false;
             _activeFeature = _features.FirstOrDefault(f => f.Id == doc.ActiveFeatureId) ?? _features[0];
             RefreshFeatureFilter();
             LstFeatures.SelectedItem = _activeFeature;
@@ -1384,7 +1474,13 @@ public partial class MainWindow : Window
             UpdateUndoRedoButtons();
 
             if (!string.IsNullOrWhiteSpace(doc.LinkedCadFilePath) && File.Exists(doc.LinkedCadFilePath))
-                await LoadCadFromPathAsync(doc.LinkedCadFilePath);
+                await LoadCadFromPathAsync(doc.LinkedCadFilePath, autoSwitchToSplit: false);
+
+            var targetViewMode = doc.SavedViewMode
+                ?? (_cadModel != null ? WorkspaceViewMode.SplitBoth : WorkspaceViewMode.SatelliteOnly);
+            if (_cadModel == null && targetViewMode == WorkspaceViewMode.CadOnly)
+                targetViewMode = WorkspaceViewMode.SatelliteOnly;
+            SetViewMode(targetViewMode);
 
             RecalculateAndRefresh(recalculateAllFeatures: true);
             ZoomBothToAllVisible();
@@ -1717,6 +1813,7 @@ public partial class MainWindow : Window
                 }
             }
 
+            _isFeatureSelectionCleared = false;
             RefreshFeatureFilter();
             LstFeatures.SelectedItem = _activeFeature;
             SyncActiveFeatureEditors();
@@ -1766,8 +1863,9 @@ public partial class MainWindow : Window
         var dlg = new SaveFileDialog { Title = "خروجی اکسل", Filter = "فایل اکسل (*.xlsx)|*.xlsx", FileName = list.Count == 1 ? $"{list[0].Name}.xlsx" : "SurveyParcels.xlsx" };
         if (dlg.ShowDialog() == true)
         {
-            ProjectIoService.ExportExcelFeatures(dlg.FileName, list, _printSettings, _appSettings.UseGroundMeasurements);
-            AppDialog.Show($"فایل اکسل ({list.Count} محدوده با مشخصات کامل) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+            SyncPrintSettingsFromAppSettings(_printSettings);
+            ProjectIoService.ExportExcelFeatures(dlg.FileName, list, _printSettings, _appSettings.UseGroundMeasurements, _cadModel);
+            AppDialog.Show($"گزارش رسمی اکسل ({list.Count} محدوده با فرمول‌های محاسباتی، سربرگ سازمانی و چیدمان قابل پرینت) با موفقیت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 
@@ -1811,15 +1909,60 @@ public partial class MainWindow : Window
 
     #region پرینت، تنظیمات، درباره ما، ابزارها و میانبرهای کیبورد
 
+    /// <summary>
+    /// همگام‌سازی خودکار تنظیمات یکپارچه سازمانی (نام سازمان، پروانه، لوگو، فونت، فرمت لوگو و امضاکنندگان) از SettingsWindow به تمام خروجی‌ها و چاپ‌ها
+    /// </summary>
+    private void SyncPrintSettingsFromAppSettings(PrintSettings target)
+    {
+        target.EngineerOrCompany = string.IsNullOrWhiteSpace(_appSettings.DefaultOrganizationName)
+            ? "شهرداری بریس"
+            : _appSettings.DefaultOrganizationName.Trim();
+        target.EngineerLicenseNumber = _appSettings.DefaultLicenseNumber?.Trim() ?? string.Empty;
+        target.LogoPath = _appSettings.DefaultLogoPath?.Trim() ?? string.Empty;
+        target.SignatureTitle1 = string.IsNullOrWhiteSpace(_appSettings.DefaultSignatureTitle1) ? "نقشه‌بردار / کارشناس فنی" : _appSettings.DefaultSignatureTitle1.Trim();
+        target.SignatureName1 = _appSettings.DefaultSignatureName1?.Trim() ?? string.Empty;
+        target.SignatureTitle2 = string.IsNullOrWhiteSpace(_appSettings.DefaultSignatureTitle2) ? "مسئول واحد شهرسازی" : _appSettings.DefaultSignatureTitle2.Trim();
+        target.SignatureName2 = _appSettings.DefaultSignatureName2?.Trim() ?? string.Empty;
+        target.SignatureTitle3 = string.IsNullOrWhiteSpace(_appSettings.DefaultSignatureTitle3) ? "شهردار / مدیر مجموعه" : _appSettings.DefaultSignatureTitle3.Trim();
+        target.SignatureName3 = _appSettings.DefaultSignatureName3?.Trim() ?? string.Empty;
+        target.ReportFontName = string.IsNullOrWhiteSpace(_appSettings.DefaultReportFont) ? "B Nazanin" : _appSettings.DefaultReportFont.Trim();
+        target.ReportLogoWidthMm = _appSettings.DefaultReportLogoWidthMm is >= 12 and <= 45 ? _appSettings.DefaultReportLogoWidthMm : 24;
+        target.ReportLogoPosition = string.IsNullOrWhiteSpace(_appSettings.DefaultReportLogoPosition) ? "Right" : _appSettings.DefaultReportLogoPosition.Trim();
+        target.UseGroundArea = _appSettings.UseGroundMeasurements;
+    }
+
+    private PrintSettings BuildSyncedPrintSettings()
+    {
+        SyncPrintSettingsFromAppSettings(_printSettings);
+        return new PrintSettings
+        {
+            EngineerOrCompany = _printSettings.EngineerOrCompany,
+            EngineerLicenseNumber = _printSettings.EngineerLicenseNumber,
+            LogoPath = _printSettings.LogoPath,
+            SignatureTitle1 = _printSettings.SignatureTitle1,
+            SignatureName1 = _printSettings.SignatureName1,
+            SignatureTitle2 = _printSettings.SignatureTitle2,
+            SignatureName2 = _printSettings.SignatureName2,
+            SignatureTitle3 = _printSettings.SignatureTitle3,
+            SignatureName3 = _printSettings.SignatureName3,
+            ShowSignatureBlock = _printSettings.ShowSignatureBlock,
+            ReportFontName = _printSettings.ReportFontName,
+            ReportLogoWidthMm = _printSettings.ReportLogoWidthMm,
+            ReportLogoPosition = _printSettings.ReportLogoPosition,
+            UseGroundArea = _appSettings.UseGroundMeasurements,
+            ShowQrCode = _printSettings.ShowQrCode,
+            ShowParcelAnalysisInPrint = _printSettings.ShowParcelAnalysisInPrint,
+            ProjectTitle = _printSettings.ProjectTitle,
+            CustomDateShamsi = _printSettings.CustomDateShamsi,
+            Notes = _printSettings.Notes
+        };
+    }
+
     private void BtnOfficialPrint_Click(object sender, RoutedEventArgs e)
     {
         _printSettings.HasCustomPlotBounds = false;
-        _printSettings.UseGroundArea = _appSettings.UseGroundMeasurements;
+        SyncPrintSettingsFromAppSettings(_printSettings);
         _printSettings.SatelliteProvider = SatelliteMap.Provider;
-        if (string.IsNullOrWhiteSpace(_printSettings.EngineerOrCompany) && !string.IsNullOrWhiteSpace(_appSettings.DefaultOrganizationName))
-            _printSettings.EngineerOrCompany = _appSettings.DefaultOrganizationName;
-        if (string.IsNullOrWhiteSpace(_printSettings.LogoPath) && !string.IsNullOrWhiteSpace(_appSettings.DefaultLogoPath))
-            _printSettings.LogoPath = _appSettings.DefaultLogoPath;
         if (_cadModel == null && _printSettings.MapMode != PrintMapMode.SatelliteOnly)
             _printSettings.MapMode = PrintMapMode.SatelliteOnly;
 
@@ -1827,7 +1970,7 @@ public partial class MainWindow : Window
             _cadModel, _features.ToList(), _activeFeature.Id, _overlaps,
             _printSettings, _appSettings.UsePersianDigits,
             ActiveUtmZone, ActiveIsNorthern, SatelliteMap.CenterLat, SatelliteMap.CenterLon,
-            _dimensions, _pins)
+            _dimensions, _pins, _appSettings, () => SyncPrintSettingsFromAppSettings(_printSettings))
         { Owner = this };
         win.ShowDialog();
     }
@@ -1869,7 +2012,7 @@ public partial class MainWindow : Window
         };
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         stack.Children.Add(new TextBlock { Text = "نگارستان کد (NegarestanCAD)", FontSize = 18, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248)), HorizontalAlignment = HorizontalAlignment.Center });
-        stack.Children.Add(new TextBlock { Text = "سامانه نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM — نسخه 1.8.0", FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 14) });
+        stack.Children.Add(new TextBlock { Text = "سامانه نمایش DWG، نقشه ماهواره‌ای و نقشه‌برداری UTM — نسخه 1.9.0", FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 14) });
         stack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Color.FromRgb(51, 65, 85)), Margin = new Thickness(0, 0, 0, 12) });
         stack.Children.Add(new TextBlock { Text = "توسعه یافته توسط شهرداری بریس", FontSize = 14, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 5) });
         stack.Children.Add(new TextBlock { Text = "ایمان پرهیزکار", FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(167, 243, 208)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) });
@@ -1985,6 +2128,12 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if (e.Key == Key.F11)
+        {
+            TogglePresentationMode();
+            e.Handled = true;
+            return;
+        }
         bool inTextBox = Keyboard.FocusedElement is TextBox;
         if (e.Key == Key.Escape && !inTextBox)
         {
@@ -1995,12 +2144,19 @@ public partial class MainWindow : Window
                 CadCanvas.Cursor = Cursors.Arrow;
                 SatelliteMap.Cursor = Cursors.Cross;
                 TxtStatusMeasure.Text = "حالت چاپ کادر دلخواه لغو شد.";
+                e.Handled = true;
+                return;
             }
-            else if (!_isFeatureSelectionCleared)
+            if (DwgTextSearchPanel.Visibility == Visibility.Visible) { CloseDwgSearchPanel(); e.Handled = true; return; }
+            if (QuickCoordBar.Visibility == Visibility.Visible) { QuickCoordBar.Visibility = Visibility.Collapsed; CadCanvas.Focus(); e.Handled = true; return; }
+            if (LandUseInfoBar.Visibility == Visibility.Visible) { BtnCloseLandUseHighlight_Click(this, new RoutedEventArgs()); e.Handled = true; return; }
+            if (CadCanvas.ToolMode != CanvasToolMode.Pan)
             {
-                BtnUnselectFeature_Click(this, new RoutedEventArgs());
+                SetToolMode(CanvasToolMode.Pan);
+                TxtStatusMeasure.Text = "ابزار فعلی لغو شد (حالت جابه‌جایی فعال است؛ محدوده انتخابی همچنان فعال باقی ماند).";
+                e.Handled = true;
+                return;
             }
-            e.Handled = true;
             return;
         }
         var mods = Keyboard.Modifiers;
@@ -2066,6 +2222,7 @@ public partial class MainWindow : Window
 
     private void OpenQuickCoordEntry()
     {
+        if (!EnsureFeatureEditable()) return;
         string nextLabel = GeometryCalculator.IndexToAlphabetLabel(ActivePoints.Count);
         TxtQuickPointLabel.Text = $"ورود سریع نقطه {nextLabel} ({_activeFeature.Name}):";
         TxtQuickCoord.Clear();
@@ -2229,10 +2386,28 @@ public partial class MainWindow : Window
             RecalculateSingleFeature(_activeFeature, fa);
         }
 
-        // در پروژه‌های بالای ۱۵۰ محدوده برای حفظ ۶۰ فریم، فقط تداخل محدوده فعال با بقیه بررسی می‌شود
+        // تشخیص همپوشانی با تأخیر کوتاه (Debounce 250ms) تا ثبت سریع نقاط بدون کوچک‌ترین لگ انجام شود
         if (_appSettings.EnableAutoOverlapDetection)
         {
-            string? onlyActiveId = _features.Count > 150 ? _activeFeature.Id : null;
+            _overlapDebounceTimer.Stop();
+            _overlapDebounceTimer.Start();
+        }
+        else
+        {
+            _overlapDebounceTimer.Stop();
+            _overlaps = new List<FeatureOverlapInfo>();
+            BannerOverlapWarning.Visibility = Visibility.Collapsed;
+        }
+
+        RefreshMapAndSummaryState();
+    }
+
+    private void RunOverlapDetectionNow()
+    {
+        bool fa = _appSettings.UsePersianDigits;
+        if (_appSettings.EnableAutoOverlapDetection)
+        {
+            string? onlyActiveId = _features.Count > 150 ? _activeFeature?.Id : null;
             _overlaps = GeometryAnalysisService.DetectAllOverlaps(_features, _appSettings.UseGroundMeasurements, onlyActiveId);
         }
         else
@@ -2251,7 +2426,8 @@ public partial class MainWindow : Window
             BannerOverlapWarning.Visibility = Visibility.Collapsed;
         }
 
-        RefreshMapAndSummaryState();
+        CadCanvas.SetSurveyFeatures(_features, _isFeatureSelectionCleared ? null : _activeFeature.Id, _overlaps, _dimensions, _pins);
+        SatelliteMap.SetSurveyFeatures(_features, _isFeatureSelectionCleared ? null : _activeFeature.Id, _overlaps, _dimensions, _pins);
     }
 
     private void RefreshMapAndSummaryState()
@@ -2317,7 +2493,7 @@ public partial class MainWindow : Window
         val = 0;
         if (string.IsNullOrWhiteSpace(text)) return false;
         string norm = PersianTextHelper.ToEnglishDigits(text.Trim()).Replace("،", ".").Replace(",", ".");
-        return double.TryParse(norm, NumberStyles.Float, CultureInfo.InvariantCulture, out val);
+        return PersianTextHelper.TryParseFlexibleDouble(norm, out val);
     }
 
     private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
@@ -2330,7 +2506,7 @@ public partial class MainWindow : Window
         return null;
     }
 
-    #region قابلیت‌های نسخه 1.8.0 (مدیریت نقشه‌ها، پرده مقایسه DWG، آفلاین، داشبورد، چاپ گروهی، GIS، ویرایش/درگ دایمنشن و پین)
+    #region قابلیت‌های نسخه 1.9.0 (مدیریت نقشه‌ها، پرده مقایسه DWG، آفلاین، داشبورد، چاپ گروهی، GIS، ویرایش/درگ دایمنشن و پین)
 
     private void BtnManageMaps_Click(object sender, RoutedEventArgs e)
     {

@@ -115,8 +115,14 @@ public class PrintTemplatePreset
     public string Name { get; set; } = "قالب پیش‌فرض";
     public string ProjectTitle { get; set; } = "نقشه تفکیکی و تعیین محدوده UTM";
     public string SignatureTitle1 { get; set; } = "نقشه‌بردار / کارشناس فنی";
+    public string SignatureName1 { get; set; } = string.Empty;
     public string SignatureTitle2 { get; set; } = "مسئول واحد شهرسازی";
+    public string SignatureName2 { get; set; } = string.Empty;
     public string SignatureTitle3 { get; set; } = "شهردار / مدیر مجموعه";
+    public string SignatureName3 { get; set; } = string.Empty;
+    public string ReportFontName { get; set; } = "B Nazanin";
+    public int ReportLogoWidthMm { get; set; } = 24;
+    public string ReportLogoPosition { get; set; } = "Right"; // Right, Center, Left
     public bool ShowParcelAnalysisInPrint { get; set; } = true;
 
     // چاپ کادر دلخواه (Plot Window بدون نیاز به انتخاب محدوده)
@@ -207,9 +213,23 @@ public class PrintSettings
     // امکانات نسخه 1.7.0 — ردیف امضاهای رسمی قابل سفارشی‌سازی
     public bool ShowSignatureBlock { get; set; } = true;
     public string SignatureTitle1 { get; set; } = "نقشه‌بردار / کارشناس فنی";
+    public string SignatureName1 { get; set; } = string.Empty;
     public string SignatureTitle2 { get; set; } = "مسئول واحد شهرسازی";
+    public string SignatureName2 { get; set; } = string.Empty;
     public string SignatureTitle3 { get; set; } = "شهردار / مدیر مجموعه";
+    public string SignatureName3 { get; set; } = string.Empty;
+    public string ReportFontName { get; set; } = "B Nazanin";
+    public int ReportLogoWidthMm { get; set; } = 24;
+    public string ReportLogoPosition { get; set; } = "Right";
     public bool ShowParcelAnalysisInPrint { get; set; } = true;
+    // شخصی‌سازی پیشرفته برچسب‌ها و چیدمان نقشه در چاپ رسمی (v1.9.0)
+    public bool ShowVertexLabelsOnMap { get; set; } = true;
+    public bool ShowUtmCoordsOnMap { get; set; } = false;
+    public bool FullWidthMapLayout { get; set; } = false;
+    public double PrintLabelScale { get; set; } = 0.85;
+    public double PrintLabelOffsetPx { get; set; } = 15.0;
+    public string WatermarkText { get; set; } = string.Empty;
+    public string TrackingCode { get; set; } = string.Empty;
 
     // چاپ کادر دلخواه (Plot Window بدون نیاز به انتخاب محدوده)
     [System.Text.Json.Serialization.JsonIgnore] public bool HasCustomPlotBounds { get; set; }
@@ -240,6 +260,19 @@ public class AppSettings
     public string DefaultLicenseNumber { get; set; } = string.Empty;
     public string DefaultLogoPath { get; set; } = string.Empty;
     public string DefaultStartupCadPath { get; set; } = string.Empty;
+
+    // تنظیمات یکپارچه امضاکنندگان، فونت و فرمت لوگوی گزارش‌های رسمی (نسخه 1.9.0)
+    public string DefaultSignatureTitle1 { get; set; } = "نقشه‌بردار / کارشناس فنی";
+    public string DefaultSignatureName1 { get; set; } = string.Empty;
+    public string DefaultSignatureTitle2 { get; set; } = "مسئول واحد شهرسازی";
+    public string DefaultSignatureName2 { get; set; } = string.Empty;
+    public string DefaultSignatureTitle3 { get; set; } = "شهردار / مدیر مجموعه";
+    public string DefaultSignatureName3 { get; set; } = string.Empty;
+    public string DefaultReportFont { get; set; } = "B Nazanin";
+    public int DefaultReportLogoWidthMm { get; set; } = 24;
+    public string DefaultReportLogoPosition { get; set; } = "Right";
+    public bool AutoSaveVersionOnEdit { get; set; } = true;
+    public bool AutoFillFeatureMetadataOnExport { get; set; } = true;
 
     public WorkspaceViewMode DefaultViewMode { get; set; } = WorkspaceViewMode.SplitBoth;
     public SatelliteMapProvider DefaultSatelliteProvider { get; set; } = SatelliteMapProvider.GoogleHybrid;
@@ -284,9 +317,10 @@ public class AppSettings
 
 public class ProjectDocument
 {
-    public string FormatVersion { get; set; } = "1.8";
+    public string FormatVersion { get; set; } = "1.9";
     public string ProjectName { get; set; } = "پروژه بدون عنوان";
     public string? LinkedCadFilePath { get; set; }
+    public WorkspaceViewMode? SavedViewMode { get; set; }
     public int UtmZone { get; set; } = 41;
     public bool IsNorthernHemisphere { get; set; } = true;
     public DateTime SavedAtUtc { get; set; } = DateTime.UtcNow;

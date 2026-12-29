@@ -190,6 +190,8 @@ public class SurveyFeature : INotifyPropertyChanged
     /// <summary>فهرست تصاویر بازدید میدانی و مدارک پیوست‌شده به این ملک</summary>
     public List<ParcelAttachment> Attachments { get; set; } = new();
     public List<InspectionRecord> InspectionHistory { get; set; } = new();
+    public List<ParcelVersionSnapshot> VersionHistory { get; set; } = new();
+    /// <summary>قفل کردن محدوده برای جلوگیری از ویرایش ناخواسته نقاط پس از تأیید نهایی</summary>
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 
     public string CreatedAtShamsi
@@ -394,4 +396,15 @@ public class CadLeaderAnnotation
     public double LabelY { get; set; }
     public string Text { get; set; } = "یادداشت";
     public string ColorHex { get; set; } = "#38BDF8";
+}
+
+/// <summary>نسخه ثبت‌شده از هندسه ملک در تاریخچه تغییرات (Parcel Timeline — نسخه 1.9.0)</summary>
+public class ParcelVersionSnapshot
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string TimestampShamsi { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public double AreaSqMeters { get; set; }
+    public int PointCount { get; set; }
+    public List<SurveyPoint> Points { get; set; } = new();
 }

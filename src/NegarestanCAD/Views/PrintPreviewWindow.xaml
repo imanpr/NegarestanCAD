@@ -122,21 +122,17 @@
                     <TextBlock Text="نشانی / موقعیت ملک" FontSize="11" Foreground="{StaticResource TextMutedBrush}"/>
                     <TextBox x:Name="TxtLocation" Margin="0,2,0,6" TextChanged="AnySettingChanged"/>
 
-                    <Grid Margin="0,0,0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="8"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="نام مهندس / شرکت / سازمان" FontSize="11" Foreground="{StaticResource TextMutedBrush}"/>
-                            <TextBox x:Name="TxtEngineer" Margin="0,2,0,0" TextChanged="AnySettingChanged"/>
+                    <Border Background="#0F172A" CornerRadius="6" Padding="8" Margin="0,0,0,8" BorderBrush="#334155" BorderThickness="1">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,4">
+                                <Button x:Name="BtnEditOrgSettings" Content="⚙️ ویرایش" Click="BtnEditOrgSettings_Click" DockPanel.Dock="Left" Padding="7,2" FontSize="10.2" ToolTip="ویرایش سازمان، لوگو، فونت و امضاکنندگان در تنظیمات برنامه"/>
+                                <TextBlock Text="🏛️ مشخصات سازمانی، لوگو و امضاها" FontSize="10.8" FontWeight="SemiBold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock x:Name="TxtOrgSummary" Text="—" FontSize="10.8" Foreground="#E2E8F0" TextWrapping="Wrap" Margin="0,0,0,2"/>
+                            <TextBlock x:Name="TxtLogoSummary" Text="لوگو: بدون لوگو" FontSize="10.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" Margin="0,0,0,2"/>
+                            <TextBlock x:Name="TxtSigSummary" Text="امضاکنندگان: —" FontSize="10.2" Foreground="#94A3B8" TextWrapping="Wrap"/>
                         </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="شماره پروانه / نظام مهندسی" FontSize="11" Foreground="{StaticResource TextMutedBrush}"/>
-                            <TextBox x:Name="TxtLicense" Margin="0,2,0,0" TextChanged="AnySettingChanged"/>
-                        </StackPanel>
-                    </Grid>
+                    </Border>
 
                     <Grid Margin="0,0,0,6">
                         <Grid.ColumnDefinitions>
@@ -157,11 +153,7 @@
                     <TextBlock Text="توضیحات تکمیلی" FontSize="11" Foreground="{StaticResource TextMutedBrush}"/>
                     <TextBox x:Name="TxtNotes" Height="44" AcceptsReturn="True" TextWrapping="Wrap" Margin="0,2,0,8" TextChanged="AnySettingChanged"/>
 
-                    <DockPanel Margin="0,0,0,8">
-                        <Button Content="🖼️ انتخاب لوگو" Click="BtnBrowseLogo_Click" DockPanel.Dock="Right" Margin="0,0,6,0"/>
-                        <Button Content="حذف لوگو" Click="BtnClearLogo_Click" DockPanel.Dock="Left"/>
-                        <TextBlock x:Name="TxtLogoFile" Text="بدون لوگو" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource TextMutedBrush}" TextTrimming="CharacterEllipsis" Margin="6,0"/>
-                    </DockPanel>
+
 
                     <TextBlock Text="اجزای نمایش‌داده‌شده در برگه" FontWeight="Bold" FontSize="12.5" Foreground="#38BDF8" Margin="0,2,0,6"/>
                     <CheckBox x:Name="ChkIncludeDwg" Content="نمایش لایه نقشه DWG زیر کار" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
@@ -178,6 +170,51 @@
                     <CheckBox x:Name="ChkShowEdgeTable" Content="جدول طول اضلاع و آزیموت" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
                     <CheckBox x:Name="ChkShowParcelAnalysis" Content="نمایش گزارش تحلیل فنی ملک و وضعیت معبر/اصلاحی" Margin="0,0,0,8" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
 
+                    <Border Background="#0F172A" CornerRadius="6" Padding="9" Margin="0,0,0,10" BorderBrush="#0EA5E9" BorderThickness="1">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <TextBlock Text="✨ شخصی‌سازی نقشه و رفع شلوغی برچسب‌ها" FontSize="11.2" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                                <Border Background="#10B981" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="جدید" FontSize="9.5" FontWeight="Bold" Foreground="White"/>
+                                </Border>
+                            </StackPanel>
+                            <CheckBox x:Name="ChkFullWidthMap" Content="نقشه تمام‌صفحه (حذف جداول کناری و بزرگ‌نمایی نقشه)" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
+                            <CheckBox x:Name="ChkShowVertexLabels" Content="نمایش برچسب گوشه‌ها (A, B, C...) روی نقشه" IsChecked="True" Margin="0,0,0,4" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
+                            <CheckBox x:Name="ChkShowUtmOnMap" Content="نمایش مختصات UTM کنار نقاط روی نقشه (با خط راهنما)" Margin="0,0,0,6" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
+
+                            <DockPanel Margin="0,0,0,2">
+                                <TextBlock Text="اندازه فونت برچسب‌های نقشه:" FontSize="10.5" Foreground="#CBD5E1"/>
+                                <TextBlock x:Name="TxtPrintLabelScale" Text="85%" FontSize="10.5" Foreground="#FBBF24" DockPanel.Dock="Left" HorizontalAlignment="Left"/>
+                            </DockPanel>
+                            <Slider x:Name="SldPrintLabelScale" Minimum="0.55" Maximum="1.30" Value="0.85" SmallChange="0.05" LargeChange="0.1" TickFrequency="0.05" ValueChanged="SldPrintLabelStyle_ValueChanged" Margin="0,0,0,6"/>
+
+                            <DockPanel Margin="0,0,0,2">
+                                <TextBlock Text="فاصله برچسب‌ها از خط ترسیم:" FontSize="10.5" Foreground="#CBD5E1"/>
+                                <TextBlock x:Name="TxtPrintLabelOffset" Text="15 px" FontSize="10.5" Foreground="#FBBF24" DockPanel.Dock="Left" HorizontalAlignment="Left"/>
+                            </DockPanel>
+                            <Slider x:Name="SldPrintLabelOffset" Minimum="6" Maximum="28" Value="15" SmallChange="1" LargeChange="3" TickFrequency="2" ValueChanged="SldPrintLabelStyle_ValueChanged" Margin="0,0,0,8"/>
+
+                            <TextBlock Text="🛡️ واترمارک امنیتی روی برگه (اختیاری):" FontSize="10.5" Foreground="#CBD5E1" Margin="0,2,0,2"/>
+                            <ComboBox x:Name="CmbWatermarkText" IsEditable="True" Height="26" FontSize="10.5" SelectionChanged="CmbWatermark_Changed" TextBoxBase.TextChanged="AnySettingChanged" Margin="0,0,0,6">
+                                <ComboBoxItem Content=""/>
+                                <ComboBoxItem Content="صرفاً جهت استعلام"/>
+                                <ComboBoxItem Content="نسخه پیش‌نویس — فاقد اعتبار قانونی"/>
+                                <ComboBoxItem Content="کپی برابر اصل — واحد شهرسازی"/>
+                            </ComboBox>
+
+                            <TextBlock Text="🔖 کد رهگیری / شماره نامه:" FontSize="10.5" Foreground="#CBD5E1" Margin="0,0,0,2"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtTrackingCode" Grid.Column="0" FontSize="10.5" TextChanged="AnySettingChanged" ToolTip="مثلاً NC-14050924-4821"/>
+                                <Button Grid.Column="2" Content="🎲 تولید" FontSize="10" Padding="7,2" Click="BtnGenTrackingCode_Click" ToolTip="تولید خودکار کد رهگیری یکتا"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
                     <Border Background="#0F172A" CornerRadius="6" Padding="8" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,4">
@@ -193,18 +230,13 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="#0F172A" CornerRadius="6" Padding="8" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
-                        <StackPanel>
-                            <CheckBox x:Name="ChkShowSignatures" Content="نمایش ردیف امضاهای رسمی پایین برگه" IsChecked="True" Margin="0,0,0,6" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
-                            <TextBox x:Name="TxtSig1" Margin="0,0,0,4" ToolTip="سمت امضاکننده اول" TextChanged="AnySettingChanged"/>
-                            <TextBox x:Name="TxtSig2" Margin="0,0,0,4" ToolTip="سمت امضاکننده دوم" TextChanged="AnySettingChanged"/>
-                            <TextBox x:Name="TxtSig3" ToolTip="سمت امضاکننده سوم" TextChanged="AnySettingChanged"/>
-                        </StackPanel>
-                    </Border>
+                    <CheckBox x:Name="ChkShowSignatures" Content="نمایش ردیف امضاهای رسمی (تعریف‌شده در تنظیمات)" IsChecked="True" Margin="0,0,0,10" Checked="AnySettingChanged" Unchecked="AnySettingChanged"/>
 
                     <Button Content="🖨️ چاپ رسمی / ذخیره PDF" Style="{StaticResource SuccessButtonStyle}" Height="38" FontSize="13" Click="BtnPrintNow_Click" Margin="0,0,0,6"/>
                     <Button Content="🖼️ ذخیره تصویر باکیفیت 300 DPI (PNG)" Style="{StaticResource PrimaryButtonStyle}" Height="34" Click="BtnExportPng_Click" Margin="0,0,0,6"/>
-                    <Button Content="📄 خروجی گزارش رسمی قابل ویرایش (Word .docx)" Height="34" Click="BtnExportWord_Click"/>
+                    <Button Content="📄 خروجی گزارش رسمی قابل ویرایش (Word .docx)" Height="34" Click="BtnExportWord_Click" Margin="0,0,0,6"/>
+                    <Button Content="📊 خروجی جدول رسمی قابل پرینت و محاسبه (Excel .xlsx)" Height="34" Click="BtnExportExcel_Click" Margin="0,0,0,6"/>
+                    <Button Content="📦 بسته تحویل پرونده (DXF + Word + Excel + PNG)" Style="{StaticResource PrimaryButtonStyle}" Height="34" Click="BtnExportCaseBundle_Click" ToolTip="ساخت خودکار پوشه پرونده و خروجی یکجای تمام فایل‌های رسمی"/>
                 </StackPanel>
             </ScrollViewer>
         </Border>

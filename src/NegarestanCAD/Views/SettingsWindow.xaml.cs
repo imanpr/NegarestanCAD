@@ -35,6 +35,17 @@ public partial class SettingsWindow : Window
         TxtLogoPath.Text = _settings.DefaultLogoPath;
         UpdateLogoPreview(_settings.DefaultLogoPath);
 
+        TxtSigTitle1.Text = string.IsNullOrWhiteSpace(_settings.DefaultSignatureTitle1) ? "نقشه‌بردار / کارشناس فنی" : _settings.DefaultSignatureTitle1;
+        TxtSigName1.Text = _settings.DefaultSignatureName1 ?? string.Empty;
+        TxtSigTitle2.Text = string.IsNullOrWhiteSpace(_settings.DefaultSignatureTitle2) ? "مسئول واحد شهرسازی" : _settings.DefaultSignatureTitle2;
+        TxtSigName2.Text = _settings.DefaultSignatureName2 ?? string.Empty;
+        TxtSigTitle3.Text = string.IsNullOrWhiteSpace(_settings.DefaultSignatureTitle3) ? "شهردار / مدیر مجموعه" : _settings.DefaultSignatureTitle3;
+        TxtSigName3.Text = _settings.DefaultSignatureName3 ?? string.Empty;
+
+        SelectComboByTag(CmbReportFont, string.IsNullOrWhiteSpace(_settings.DefaultReportFont) ? "B Nazanin" : _settings.DefaultReportFont, 0);
+        SelectComboByTag(CmbLogoSize, (_settings.DefaultReportLogoWidthMm is 18 or 24 or 32 ? _settings.DefaultReportLogoWidthMm : 24).ToString(CultureInfo.InvariantCulture), 1);
+        SelectComboByTag(CmbLogoPosition, string.IsNullOrWhiteSpace(_settings.DefaultReportLogoPosition) ? "Right" : _settings.DefaultReportLogoPosition, 0);
+
         TxtStartupCadPath.Text = _settings.DefaultStartupCadPath;
         CmbCanvasTheme.SelectedIndex = _settings.IsDarkCanvas ? 0 : 1;
 
@@ -78,6 +89,8 @@ public partial class SettingsWindow : Window
 
         ChkAutoOverlap.IsChecked = _settings.EnableAutoOverlapDetection;
         ChkDefaultExportAll.IsChecked = _settings.DefaultExportAllVisible;
+        ChkAutoSaveVersion.IsChecked = _settings.AutoSaveVersionOnEdit;
+        ChkAutoFillMeta.IsChecked = _settings.AutoFillFeatureMetadataOnExport;
         TxtVisionApiKey.Text = _settings.VisionApiKey;
         string savedProv = string.IsNullOrWhiteSpace(_settings.AiProvider) ? "OpenRouter" : _settings.AiProvider;
         for (int i = 0; i < CmbAiProvider.Items.Count; i++)
@@ -93,6 +106,19 @@ public partial class SettingsWindow : Window
         TxtAiModelName.Text = string.IsNullOrWhiteSpace(_settings.AiModelName) ? GeminiAiService.GetDefaultModel(savedProv) : _settings.AiModelName;
 
         RefreshCacheSizeText();
+    }
+
+    private static void SelectComboByTag(ComboBox combo, string tag, int fallbackIndex)
+    {
+        for (int i = 0; i < combo.Items.Count; i++)
+        {
+            if (combo.Items[i] is ComboBoxItem cbi && string.Equals(cbi.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedIndex = i;
+                return;
+            }
+        }
+        combo.SelectedIndex = Math.Clamp(fallbackIndex, 0, Math.Max(0, combo.Items.Count - 1));
     }
 
     private void UpdateLogoPreview(string? path)
@@ -168,6 +194,16 @@ public partial class SettingsWindow : Window
         _settings.DefaultOrganizationName = TxtOrgName.Text.Trim();
         _settings.DefaultLicenseNumber = TxtLicense.Text.Trim();
         _settings.DefaultLogoPath = TxtLogoPath.Text.Trim();
+        _settings.DefaultSignatureTitle1 = TxtSigTitle1.Text.Trim();
+        _settings.DefaultSignatureName1 = TxtSigName1.Text.Trim();
+        _settings.DefaultSignatureTitle2 = TxtSigTitle2.Text.Trim();
+        _settings.DefaultSignatureName2 = TxtSigName2.Text.Trim();
+        _settings.DefaultSignatureTitle3 = TxtSigTitle3.Text.Trim();
+        _settings.DefaultSignatureName3 = TxtSigName3.Text.Trim();
+        _settings.DefaultReportFont = (CmbReportFont.SelectedItem as ComboBoxItem)?.Tag as string ?? "B Nazanin";
+        if (int.TryParse((CmbLogoSize.SelectedItem as ComboBoxItem)?.Tag as string, out int logoMm))
+            _settings.DefaultReportLogoWidthMm = logoMm;
+        _settings.DefaultReportLogoPosition = (CmbLogoPosition.SelectedItem as ComboBoxItem)?.Tag as string ?? "Right";
         _settings.DefaultStartupCadPath = TxtStartupCadPath.Text.Trim();
         _settings.IsDarkCanvas = CmbCanvasTheme.SelectedIndex != 1;
 
@@ -208,6 +244,8 @@ public partial class SettingsWindow : Window
 
         _settings.EnableAutoOverlapDetection = ChkAutoOverlap.IsChecked == true;
         _settings.DefaultExportAllVisible = ChkDefaultExportAll.IsChecked == true;
+        _settings.AutoSaveVersionOnEdit = ChkAutoSaveVersion.IsChecked == true;
+        _settings.AutoFillFeatureMetadataOnExport = ChkAutoFillMeta.IsChecked == true;
         _settings.VisionApiKey = TxtVisionApiKey.Text.Trim();
         _settings.AiProvider = (CmbAiProvider.SelectedItem as ComboBoxItem)?.Tag as string ?? "OpenRouter";
         _settings.AiBaseUrl = TxtAiBaseUrl.Text.Trim();

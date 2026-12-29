@@ -149,18 +149,22 @@ public static class OfficialPrintService
 
             var bodyGrid = new Grid { Margin = new Thickness(0, 8, 0, 8) };
             bool isLandscape = settings.Orientation == PaperOrientationOption.Landscape;
+            bool hideSideTables = settings.FullWidthMapLayout || (!isMultiMode && !settings.ShowCoordinatesTable && !settings.ShowEdgesTable && !settings.ShowParcelAnalysisInPrint);
 
-            if (isLandscape)
+            if (!hideSideTables)
             {
-                bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.65, GridUnitType.Star) });
-                bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-                bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
-            }
-            else
-            {
-                bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.38, GridUnitType.Star) });
-                bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
-                bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
+                if (isLandscape)
+                {
+                    bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.65, GridUnitType.Star) });
+                    bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+                    bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+                }
+                else
+                {
+                    bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.38, GridUnitType.Star) });
+                    bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
+                    bodyGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.0, GridUnitType.Star) });
+                }
             }
 
             UIElement mapArea = BuildMapsArea(cadModel, activePrintFeatures, printOverlaps, isMultiMode, settings, persianDigits, activeZone, activeNorthern, fallbackLat, fallbackLon, dimensions, pins);
@@ -255,19 +259,25 @@ public static class OfficialPrintService
                 }
             }
 
-            if (isLandscape)
+            if (!hideSideTables)
             {
-                Grid.SetColumn(mapArea, 0);
-                Grid.SetColumn(tablesPanel, 2);
+                if (isLandscape)
+                {
+                    Grid.SetColumn(mapArea, 0);
+                    Grid.SetColumn(tablesPanel, 2);
+                }
+                else
+                {
+                    Grid.SetRow(mapArea, 0);
+                    Grid.SetRow(tablesPanel, 2);
+                }
+                bodyGrid.Children.Add(mapArea);
+                bodyGrid.Children.Add(tablesPanel);
             }
             else
             {
-                Grid.SetRow(mapArea, 0);
-                Grid.SetRow(tablesPanel, 2);
+                bodyGrid.Children.Add(mapArea);
             }
-
-            bodyGrid.Children.Add(mapArea);
-            bodyGrid.Children.Add(tablesPanel);
             Grid.SetRow(bodyGrid, 1);
             mainLayout.Children.Add(bodyGrid);
 
@@ -281,6 +291,43 @@ public static class OfficialPrintService
         innerFrame.Child = mainLayout;
         outerFrame.Child = innerFrame;
         root.Children.Add(outerFrame);
+
+        // واترمارک امنیتی مورب (در صورت فعال بودن)
+        if (!string.IsNullOrWhiteSpace(settings.WatermarkText))
+        {
+            string wmText = persianDigits ? PersianTextHelper.ToPersianDigits(settings.WatermarkText.Trim()) : settings.WatermarkText.Trim();
+            var wmBlock = new TextBlock
+            {
+                Text = wmText,
+                FontSize = settings.PaperSize == PaperSizeOption.A3 ? 64 : 48,
+                FontWeight = FontWeights.ExtraBold,
+                Foreground = new SolidColorBrush(Color.FromArgb(30, 15, 23, 42)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                IsHitTestVisible = false,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new RotateTransform(-32)
+            };
+            root.Children.Add(wmBlock);
+        }
+
+        // برچسب کد رهگیری / شماره نامه در پایین راست صفحه
+        if (!string.IsNullOrWhiteSpace(settings.TrackingCode))
+        {
+            string trk = persianDigits ? PersianTextHelper.ToPersianDigits(settings.TrackingCode.Trim()) : settings.TrackingCode.Trim();
+            var trkBlock = new TextBlock
+            {
+                Text = $"کد رهگیری / شماره نامه: {trk}",
+                FontSize = 8.2,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(30, 58, 95)),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(margin + 4, 0, margin + 4, 9)
+            };
+            root.Children.Add(trkBlock);
+        }
 
         // پاورقی ثابت و ظریف توسعه‌دهنده در گوشه پایین صفحه
         var devCredit = new TextBlock
@@ -986,13 +1033,17 @@ public static class OfficialPrintService
             sigStack.Children.Add(new TextBlock { Text = $"شماره پروانه / نظام مهندسی: {settings.EngineerLicenseNumber}", FontSize = 8.5, Foreground = Brushes.DimGray });
         if (settings.ShowSignatureBlock)
         {
-            var roles = new[] { settings.SignatureTitle1, settings.SignatureTitle2, settings.SignatureTitle3 }
-                .Where(r => !string.IsNullOrWhiteSpace(r))
-                .ToList();
-            if (roles.Count > 0)
+            var signers = new (string Title, string Name)[]
+            {
+                (settings.SignatureTitle1 ?? string.Empty, settings.SignatureName1 ?? string.Empty),
+                (settings.SignatureTitle2 ?? string.Empty, settings.SignatureName2 ?? string.Empty),
+                (settings.SignatureTitle3 ?? string.Empty, settings.SignatureName3 ?? string.Empty)
+            }.Where(s => !string.IsNullOrWhiteSpace(s.Title) || !string.IsNullOrWhiteSpace(s.Name)).ToList();
+
+            if (signers.Count > 0)
             {
                 var sigGrid = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-                for (int i = 0; i < roles.Count; i++)
+                for (int i = 0; i < signers.Count; i++)
                 {
                     sigGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     var colBox = new Border
@@ -1004,17 +1055,28 @@ public static class OfficialPrintService
                     var sp = new StackPanel();
                     sp.Children.Add(new TextBlock
                     {
-                        Text = roles[i].Trim(),
+                        Text = signers[i].Title.Trim(),
                         FontSize = 8.2,
                         FontWeight = FontWeights.SemiBold,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59))
                     });
+                    if (!string.IsNullOrWhiteSpace(signers[i].Name))
+                    {
+                        sp.Children.Add(new TextBlock
+                        {
+                            Text = signers[i].Name.Trim(),
+                            FontSize = 7.8,
+                            Margin = new Thickness(0, 2, 0, 0),
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85))
+                        });
+                    }
                     sp.Children.Add(new TextBlock
                     {
                         Text = "مهر و امضا",
-                        FontSize = 7.5,
-                        Margin = new Thickness(0, 14, 0, 0),
+                        FontSize = 7.3,
+                        Margin = new Thickness(0, string.IsNullOrWhiteSpace(signers[i].Name) ? 14 : 8, 0, 0),
                         HorizontalAlignment = HorizontalAlignment.Center,
                         Foreground = Brushes.Gray
                     });
@@ -1191,6 +1253,117 @@ public static class OfficialPrintService
         var rect = new Rect(center.X - ft.Width * 0.5 - px, center.Y - ft.Height * 0.5 - py, ft.Width + px * 2, ft.Height + py * 2);
         dc.DrawRoundedRectangle(new SolidColorBrush(bg), new Pen(new SolidColorBrush(Color.FromArgb(110, 100, 116, 139)), 0.6), rect, 3, 3);
         dc.DrawText(ft, new Point(rect.X + px, rect.Y + py));
+    }
+
+    private static Rect PlaceAndDrawDeclutteredPill(
+        DrawingContext dc,
+        Visual visual,
+        Point anchor,
+        Vector preferredDir,
+        double baseOffset,
+        string text,
+        Color bg,
+        Color fg,
+        double fontSize,
+        FontWeight weight,
+        Rect viewport,
+        List<Rect> placed,
+        bool drawLeader,
+        Color leaderColor)
+    {
+        var ft = MakeSharedText(visual, text, fontSize, fg, weight);
+        double px = Math.Max(2.8, fontSize * 0.42);
+        double py = Math.Max(1.2, fontSize * 0.18);
+        double rw = ft.Width + px * 2;
+        double rh = ft.Height + py * 2;
+
+        if (preferredDir.Length < 1e-4) preferredDir = new Vector(0.7, -0.7);
+        preferredDir.Normalize();
+
+        double baseAngle = Math.Atan2(preferredDir.Y, preferredDir.X);
+        double[] angleOffsets = { 0, 0.45, -0.45, 0.95, -0.95, 1.55, -1.55, 2.2, -2.2, Math.PI };
+        double[] distMultipliers = { 1.0, 1.45, 1.95, 2.55, 3.25 };
+
+        Rect bestRect = Rect.Empty;
+        double bestScore = double.MaxValue;
+        double pad = 4.0;
+
+        foreach (double dm in distMultipliers)
+        {
+            double dist = baseOffset * dm;
+            foreach (double da in angleOffsets)
+            {
+                double ang = baseAngle + da;
+                double cx = anchor.X + Math.Cos(ang) * (dist + rw * 0.28);
+                double cy = anchor.Y + Math.Sin(ang) * (dist + rh * 0.42);
+
+                double rx = Math.Clamp(cx - rw * 0.5, viewport.Left + pad, Math.Max(viewport.Left + pad, viewport.Right - rw - pad));
+                double ry = Math.Clamp(cy - rh * 0.5, viewport.Top + pad, Math.Max(viewport.Top + pad, viewport.Bottom - rh - pad));
+                var cand = new Rect(rx, ry, rw, rh);
+
+                double overlapPenalty = 0;
+                foreach (var ex in placed)
+                {
+                    var inter = Rect.Intersect(cand, ex);
+                    if (!inter.IsEmpty && inter.Width > 0 && inter.Height > 0)
+                        overlapPenalty += (inter.Width + 2.0) * (inter.Height + 2.0) * 20.0;
+                }
+
+                double dx = (rx + rw * 0.5) - anchor.X;
+                double dy = (ry + rh * 0.5) - anchor.Y;
+                double distCost = Math.Sqrt(dx * dx + dy * dy) * 0.35 + Math.Abs(da) * 6.0;
+                double score = overlapPenalty + distCost;
+
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestRect = cand;
+                    if (overlapPenalty <= 0.01 && dm <= 1.05 && Math.Abs(da) <= 0.5)
+                        break;
+                }
+            }
+            if (bestScore < 28.0) break;
+        }
+
+        if (drawLeader)
+        {
+            double nearX = Math.Clamp(anchor.X, bestRect.Left, bestRect.Right);
+            double nearY = Math.Clamp(anchor.Y, bestRect.Top, bestRect.Bottom);
+            double ldx = nearX - anchor.X, ldy = nearY - anchor.Y;
+            if (ldx * ldx + ldy * ldy > 36.0)
+            {
+                var leaderPen = new Pen(new SolidColorBrush(leaderColor), 0.9);
+                dc.DrawLine(leaderPen, anchor, new Point(nearX, nearY));
+            }
+        }
+
+        dc.DrawRoundedRectangle(new SolidColorBrush(bg), new Pen(new SolidColorBrush(Color.FromArgb(145, 148, 163, 184)), 0.7), bestRect, 3, 3);
+        dc.DrawText(ft, new Point(bestRect.X + px, bestRect.Y + py));
+        placed.Add(new Rect(bestRect.X - 1.5, bestRect.Y - 1.5, bestRect.Width + 3.0, bestRect.Height + 3.0));
+        return bestRect;
+    }
+
+    private static Vector ComputeOutwardNormal(IReadOnlyList<Point> sPts, int idx, Point centroid, bool isClosed)
+    {
+        int n = sPts.Count;
+        if (n < 2) return new Vector(0.7, -0.7);
+        Point cur = sPts[idx];
+
+        if (isClosed && n >= 3)
+        {
+            var v = new Vector(cur.X - centroid.X, cur.Y - centroid.Y);
+            if (v.Length > 1e-3) { v.Normalize(); return v; }
+        }
+
+        Point prev = idx > 0 ? sPts[idx - 1] : sPts[idx];
+        Point next = idx < n - 1 ? sPts[idx + 1] : sPts[idx];
+        var tangent = new Vector(next.X - prev.X, next.Y - prev.Y);
+        if (tangent.Length < 1e-3) return new Vector(1, -1);
+        tangent.Normalize();
+        // عمود بر مسیر (یک در میان چپ و راست برای مسیرهای شلوغ)
+        var perp = new Vector(-tangent.Y, tangent.X);
+        if (idx % 2 == 1) perp = -perp;
+        return perp;
     }
 
     private static FormattedText MakeSharedText(Visual visual, string text, double size, Color color, FontWeight weight)
@@ -1522,31 +1695,14 @@ public static class OfficialPrintService
                         new Pen(new SolidColorBrush(fColor), 2.0), geo);
                 }
 
-                if (!_isMultiMode && _settings.ShowEdgeDistances)
-                {
-                    foreach (var edge in feat.Metrics.Edges)
-                    {
-                        Point mp = W2S(edge.MidX, edge.MidY);
-                        double len = _settings.UseGroundArea ? edge.GroundLengthMeters : edge.PlanarLengthMeters;
-                        DrawPrintLabelShared(dc, this, mp, $"{PersianTextHelper.FormatNumber(len, 2, _persianDigits)} m",
-                            Color.FromArgb(230, 255, 255, 255), Color.FromRgb(15, 23, 42), 8.5);
-                    }
-                }
-
-                for (int i = 0; i < feat.Points.Count; i++)
-                {
-                    Point sp = sPts[i];
-                    dc.DrawEllipse(new SolidColorBrush(fColor), new Pen(Brushes.White, 1.2), sp, _isMultiMode ? 3.0 : 3.8, _isMultiMode ? 3.0 : 3.8);
-                    if (!_isMultiMode)
-                    {
-                        DrawPrintLabelShared(dc, this, new Point(sp.X + 11, sp.Y - 10), feat.Points[i].Label,
-                            Color.FromRgb(15, 23, 42), Colors.White, 9, FontWeights.Bold);
-                    }
-                }
+                var placedLabels = new List<Rect>();
+                var mapViewport = new Rect(6, 26, Math.Max(40, w - 12), Math.Max(40, h - 54));
+                double lblScale = Math.Clamp(_settings.PrintLabelScale <= 0 ? 0.85 : _settings.PrintLabelScale, 0.55, 1.30);
+                double lblOffset = Math.Clamp(_settings.PrintLabelOffsetPx <= 0 ? 15.0 : _settings.PrintLabelOffsetPx, 6.0, 28.0);
+                Point featCenter = feat.Points.Count >= 2 ? W2S(feat.Metrics.CentroidX, feat.Metrics.CentroidY) : new Point(w * 0.5, h * 0.5);
 
                 if (feat.Points.Count >= 2)
                 {
-                    Point center = W2S(feat.Metrics.CentroidX, feat.Metrics.CentroidY);
                     string valText = feat.Metrics.IsPolygonClosed
                         ? $"{PersianTextHelper.FormatNumber(_settings.UseGroundArea ? feat.Metrics.GroundAreaSqMeters : feat.Metrics.PlanarAreaSqMeters, 2, _persianDigits)} m²"
                         : $"{PersianTextHelper.FormatNumber(_settings.UseGroundArea ? feat.Metrics.GroundPerimeterMeters : feat.Metrics.PlanarPerimeterMeters, 2, _persianDigits)} m";
@@ -1555,7 +1711,57 @@ public static class OfficialPrintService
                         : (feat.Metrics.IsPolygonClosed ? $"S = {valText}" : $"L = {valText}");
 
                     Color bgCol = _isMultiMode ? Color.FromArgb(230, (byte)(fColor.R * 0.5), (byte)(fColor.G * 0.5), (byte)(fColor.B * 0.5)) : Color.FromArgb(235, 30, 58, 95);
-                    DrawPrintLabelShared(dc, this, center, label, bgCol, Colors.White, 8.8, FontWeights.Bold);
+                    var cRect = PlaceAndDrawDeclutteredPill(dc, this, featCenter, new Vector(0, 0), 0, label, bgCol, Colors.White, 8.8 * lblScale, FontWeights.Bold, mapViewport, placedLabels, false, Colors.Transparent);
+                }
+
+                for (int i = 0; i < feat.Points.Count; i++)
+                {
+                    Point sp = sPts[i];
+                    dc.DrawEllipse(new SolidColorBrush(fColor), new Pen(Brushes.White, 1.2), sp, _isMultiMode ? 3.0 : 3.5, _isMultiMode ? 3.0 : 3.5);
+                    if (!_isMultiMode && (_settings.ShowVertexLabelsOnMap || _settings.ShowUtmCoordsOnMap))
+                    {
+                        var dir = ComputeOutwardNormal(sPts, i, featCenter, feat.Metrics.IsPolygonClosed);
+                        if (_settings.ShowUtmCoordsOnMap)
+                        {
+                            string xStr = PersianTextHelper.FormatNumber(feat.Points[i].Easting, 2, _persianDigits);
+                            string yStr = PersianTextHelper.FormatNumber(feat.Points[i].Northing, 2, _persianDigits);
+                            string utmTxt = _settings.ShowVertexLabelsOnMap
+                                ? $"{feat.Points[i].Label} | {xStr} , {yStr}"
+                                : $"{xStr} , {yStr}";
+                            PlaceAndDrawDeclutteredPill(dc, this, sp, dir, lblOffset + 8.0, utmTxt,
+                                Color.FromArgb(242, 15, 23, 42), Colors.White, 7.1 * lblScale, FontWeights.SemiBold,
+                                mapViewport, placedLabels, true, Color.FromArgb(190, 51, 65, 85));
+                        }
+                        else if (_settings.ShowVertexLabelsOnMap)
+                        {
+                            PlaceAndDrawDeclutteredPill(dc, this, sp, dir, lblOffset, feat.Points[i].Label,
+                                Color.FromArgb(240, 15, 23, 42), Colors.White, 8.5 * lblScale, FontWeights.Bold,
+                                mapViewport, placedLabels, true, Color.FromArgb(170, 71, 85, 105));
+                        }
+                    }
+                }
+
+                if (!_isMultiMode && _settings.ShowEdgeDistances)
+                {
+                    for (int ei = 0; ei < feat.Metrics.Edges.Count; ei++)
+                    {
+                        var edge = feat.Metrics.Edges[ei];
+                        Point mp = W2S(edge.MidX, edge.MidY);
+                        double len = _settings.UseGroundArea ? edge.GroundLengthMeters : edge.PlanarLengthMeters;
+                        var pA = ei < sPts.Count ? sPts[ei] : mp;
+                        var pB = (ei + 1) < sPts.Count ? sPts[ei + 1] : (sPts.Count > 0 ? sPts[0] : mp);
+                        var eVec = new Vector(pB.X - pA.X, pB.Y - pA.Y);
+                        Vector eNorm = eVec.Length > 1e-3 ? new Vector(-eVec.Y / eVec.Length, eVec.X / eVec.Length) : new Vector(0, -1);
+                        if (feat.Metrics.IsPolygonClosed && (eNorm.X * (mp.X - featCenter.X) + eNorm.Y * (mp.Y - featCenter.Y)) < 0)
+                            eNorm = -eNorm;
+                        else if (!feat.Metrics.IsPolygonClosed && ei % 2 == 0)
+                            eNorm = -eNorm;
+
+                        PlaceAndDrawDeclutteredPill(dc, this, mp, eNorm, Math.Max(8.0, lblOffset * 0.72),
+                            $"{PersianTextHelper.FormatNumber(len, 2, _persianDigits)} m",
+                            Color.FromArgb(232, 255, 255, 255), Color.FromRgb(15, 23, 42), 7.8 * lblScale, FontWeights.SemiBold,
+                            mapViewport, placedLabels, true, Color.FromArgb(140, 100, 116, 139));
+                    }
                 }
             }
 
@@ -1574,7 +1780,7 @@ public static class OfficialPrintService
                     }
                 }
                 geo.Freeze();
-                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(95, 220, 38, 38)), new Pen(Brushes.Red, 1.5), geo);
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(95, 220, 38, 38)), null, geo);
             }
 
             if (_settings.ShowDimensions && _dimensions.Count > 0)
@@ -1772,33 +1978,15 @@ public static class OfficialPrintService
                         new Pen(new SolidColorBrush(fColor), 2.2), geo);
                 }
 
-                if (!_isMultiMode && _settings.ShowEdgeDistances)
-                {
-                    foreach (var edge in feat.Metrics.Edges)
-                    {
-                        var mg = CoordinateConverter.UtmToLatLon(edge.MidX, edge.MidY, _zone, _isNorthern);
-                        Point mp = G2S(mg.Latitude, mg.Longitude);
-                        double len = _settings.UseGroundArea ? edge.GroundLengthMeters : edge.PlanarLengthMeters;
-                        DrawPrintLabelShared(dc, this, mp, $"{PersianTextHelper.FormatNumber(len, 2, _persianDigits)} m",
-                            Color.FromArgb(220, 15, 23, 42), Color.FromRgb(250, 204, 21), 8.5);
-                    }
-                }
-
-                for (int i = 0; i < feat.Points.Count; i++)
-                {
-                    Point sp = sPts[i];
-                    dc.DrawEllipse(new SolidColorBrush(_isMultiMode ? fColor : Color.FromRgb(239, 68, 68)), new Pen(Brushes.White, 1.3), sp, _isMultiMode ? 3.0 : 3.8, _isMultiMode ? 3.0 : 3.8);
-                    if (!_isMultiMode)
-                    {
-                        DrawPrintLabelShared(dc, this, new Point(sp.X + 11, sp.Y - 10), feat.Points[i].Label,
-                            Color.FromRgb(15, 23, 42), Colors.White, 9, FontWeights.Bold);
-                    }
-                }
-
+                var placedSatLabels = new List<Rect>();
+                var satViewport = new Rect(6, 26, Math.Max(40, w - 12), Math.Max(40, h - 54));
+                double lblScale = Math.Clamp(_settings.PrintLabelScale <= 0 ? 0.85 : _settings.PrintLabelScale, 0.55, 1.30);
+                double lblOffset = Math.Clamp(_settings.PrintLabelOffsetPx <= 0 ? 15.0 : _settings.PrintLabelOffsetPx, 6.0, 28.0);
+                Point satCenter = new Point(w * 0.5, h * 0.5);
                 if (feat.Points.Count >= 2)
                 {
                     var cg = CoordinateConverter.UtmToLatLon(feat.Metrics.CentroidX, feat.Metrics.CentroidY, _zone, _isNorthern);
-                    Point center = G2S(cg.Latitude, cg.Longitude);
+                    satCenter = G2S(cg.Latitude, cg.Longitude);
                     string valText = feat.Metrics.IsPolygonClosed
                         ? $"{PersianTextHelper.FormatNumber(_settings.UseGroundArea ? feat.Metrics.GroundAreaSqMeters : feat.Metrics.PlanarAreaSqMeters, 2, _persianDigits)} m²"
                         : $"{PersianTextHelper.FormatNumber(_settings.UseGroundArea ? feat.Metrics.GroundPerimeterMeters : feat.Metrics.PlanarPerimeterMeters, 2, _persianDigits)} m";
@@ -1806,8 +1994,59 @@ public static class OfficialPrintService
                         ? $"{feat.Name} ({valText})"
                         : (feat.Metrics.IsPolygonClosed ? $"S = {valText}" : $"L = {valText}");
 
-                    Color bgCol = _isMultiMode ? Color.FromArgb(225, (byte)(fColor.R * 0.45), (byte)(fColor.G * 0.45), (byte)(fColor.B * 0.45)) : Color.FromArgb(225, 2, 132, 199);
-                    DrawPrintLabelShared(dc, this, center, label, bgCol, Colors.White, 8.8, FontWeights.Bold);
+                    Color bgCol = _isMultiMode ? Color.FromArgb(225, (byte)(fColor.R * 0.45), (byte)(fColor.G * 0.45), (byte)(fColor.B * 0.45)) : Color.FromArgb(228, 2, 132, 199);
+                    PlaceAndDrawDeclutteredPill(dc, this, satCenter, new Vector(0, 0), 0, label, bgCol, Colors.White, 8.8 * lblScale, FontWeights.Bold, satViewport, placedSatLabels, false, Colors.Transparent);
+                }
+
+                for (int i = 0; i < feat.Points.Count; i++)
+                {
+                    Point sp = sPts[i];
+                    dc.DrawEllipse(new SolidColorBrush(_isMultiMode ? fColor : Color.FromRgb(239, 68, 68)), new Pen(Brushes.White, 1.3), sp, _isMultiMode ? 3.0 : 3.5, _isMultiMode ? 3.0 : 3.5);
+                    if (!_isMultiMode && (_settings.ShowVertexLabelsOnMap || _settings.ShowUtmCoordsOnMap))
+                    {
+                        var dir = ComputeOutwardNormal(sPts, i, satCenter, feat.Metrics.IsPolygonClosed);
+                        if (_settings.ShowUtmCoordsOnMap)
+                        {
+                            string xStr = PersianTextHelper.FormatNumber(feat.Points[i].Easting, 2, _persianDigits);
+                            string yStr = PersianTextHelper.FormatNumber(feat.Points[i].Northing, 2, _persianDigits);
+                            string utmTxt = _settings.ShowVertexLabelsOnMap
+                                ? $"{feat.Points[i].Label} | {xStr} , {yStr}"
+                                : $"{xStr} , {yStr}";
+                            PlaceAndDrawDeclutteredPill(dc, this, sp, dir, lblOffset + 8.0, utmTxt,
+                                Color.FromArgb(230, 15, 23, 42), Colors.White, 7.1 * lblScale, FontWeights.SemiBold,
+                                satViewport, placedSatLabels, true, Color.FromArgb(210, 248, 250, 252));
+                        }
+                        else if (_settings.ShowVertexLabelsOnMap)
+                        {
+                            PlaceAndDrawDeclutteredPill(dc, this, sp, dir, lblOffset, feat.Points[i].Label,
+                                Color.FromArgb(230, 15, 23, 42), Colors.White, 8.5 * lblScale, FontWeights.Bold,
+                                satViewport, placedSatLabels, true, Color.FromArgb(200, 248, 250, 252));
+                        }
+                    }
+                }
+
+                if (!_isMultiMode && _settings.ShowEdgeDistances)
+                {
+                    for (int ei = 0; ei < feat.Metrics.Edges.Count; ei++)
+                    {
+                        var edge = feat.Metrics.Edges[ei];
+                        var mg = CoordinateConverter.UtmToLatLon(edge.MidX, edge.MidY, _zone, _isNorthern);
+                        Point mp = G2S(mg.Latitude, mg.Longitude);
+                        double len = _settings.UseGroundArea ? edge.GroundLengthMeters : edge.PlanarLengthMeters;
+                        var pA = ei < sPts.Count ? sPts[ei] : mp;
+                        var pB = (ei + 1) < sPts.Count ? sPts[ei + 1] : (sPts.Count > 0 ? sPts[0] : mp);
+                        var eVec = new Vector(pB.X - pA.X, pB.Y - pA.Y);
+                        Vector eNorm = eVec.Length > 1e-3 ? new Vector(-eVec.Y / eVec.Length, eVec.X / eVec.Length) : new Vector(0, -1);
+                        if (feat.Metrics.IsPolygonClosed && (eNorm.X * (mp.X - satCenter.X) + eNorm.Y * (mp.Y - satCenter.Y)) < 0)
+                            eNorm = -eNorm;
+                        else if (!feat.Metrics.IsPolygonClosed && ei % 2 == 0)
+                            eNorm = -eNorm;
+
+                        PlaceAndDrawDeclutteredPill(dc, this, mp, eNorm, Math.Max(8.0, lblOffset * 0.72),
+                            $"{PersianTextHelper.FormatNumber(len, 2, _persianDigits)} m",
+                            Color.FromArgb(222, 15, 23, 42), Color.FromRgb(250, 204, 21), 7.8 * lblScale, FontWeights.SemiBold,
+                            satViewport, placedSatLabels, true, Color.FromArgb(180, 250, 204, 21));
+                    }
                 }
             }
 
@@ -1829,7 +2068,7 @@ public static class OfficialPrintService
                     }
                 }
                 geo.Freeze();
-                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(110, 220, 38, 38)), new Pen(Brushes.Red, 1.5), geo);
+                dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(110, 220, 38, 38)), null, geo);
             }
 
             if (_settings.ShowDimensions && _dimensions.Count > 0)
@@ -2096,8 +2335,21 @@ public static class OfficialPrintService
         ShowSignatureBlock = b.ShowSignatureBlock,
         ShowParcelAnalysisInPrint = b.ShowParcelAnalysisInPrint,
         SignatureTitle1 = b.SignatureTitle1,
+        SignatureName1 = b.SignatureName1,
         SignatureTitle2 = b.SignatureTitle2,
-        SignatureTitle3 = b.SignatureTitle3
+        SignatureName2 = b.SignatureName2,
+        SignatureTitle3 = b.SignatureTitle3,
+        SignatureName3 = b.SignatureName3,
+        ReportFontName = b.ReportFontName,
+        ReportLogoWidthMm = b.ReportLogoWidthMm,
+        ReportLogoPosition = b.ReportLogoPosition,
+        ShowVertexLabelsOnMap = b.ShowVertexLabelsOnMap,
+        ShowUtmCoordsOnMap = b.ShowUtmCoordsOnMap,
+        FullWidthMapLayout = b.FullWidthMapLayout,
+        PrintLabelScale = b.PrintLabelScale,
+        PrintLabelOffsetPx = b.PrintLabelOffsetPx,
+        WatermarkText = b.WatermarkText,
+        TrackingCode = b.TrackingCode
     };
 
 }

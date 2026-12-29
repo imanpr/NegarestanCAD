@@ -16,6 +16,8 @@ public partial class PrintPreviewWindow : Window
     private readonly IReadOnlyList<MapAnnotationPin> _pins;
     private readonly string? _initialActiveFeatureId;
     private readonly PrintSettings _settings;
+    private readonly AppSettings? _appSettings;
+    private readonly Action? _onSettingsUpdated;
     private readonly bool _persianDigits;
     private readonly int _activeZone;
     private readonly bool _activeNorthern;
@@ -35,9 +37,13 @@ public partial class PrintPreviewWindow : Window
         double fallbackLat = 25.135843248135032,
         double fallbackLon = 61.18867633933179,
         IReadOnlyList<CadDimensionItem>? dimensions = null,
-        IReadOnlyList<MapAnnotationPin>? pins = null)
+        IReadOnlyList<MapAnnotationPin>? pins = null,
+        AppSettings? appSettings = null,
+        Action? onSettingsUpdated = null)
     {
         InitializeComponent();
+        _appSettings = appSettings;
+        _onSettingsUpdated = onSettingsUpdated;
 
         _cadModel = cadModel;
         _allFeatures = allFeatures;
@@ -187,13 +193,11 @@ public partial class PrintPreviewWindow : Window
             TxtNotes.Text = _settings.Notes;
         }
 
-        TxtEngineer.Text = _settings.EngineerOrCompany;
-        TxtLicense.Text = _settings.EngineerLicenseNumber;
+        RefreshOrgSettingsSummary();
         TxtShamsiDate.Text = string.IsNullOrWhiteSpace(_settings.CustomDateShamsi)
             ? PersianTextHelper.GetTodayShamsi(_persianDigits)
             : _settings.CustomDateShamsi;
         TxtScaleOverride.Text = _settings.ScaleLabelOverride;
-        TxtLogoFile.Text = string.IsNullOrWhiteSpace(_settings.LogoPath) ? "بدون لوگو" : Path.GetFileName(_settings.LogoPath);
 
         ChkIncludeDwg.IsChecked = _settings.IncludeDwgUnderlay;
         ChkGrayscaleDwg.IsChecked = _settings.GrayscaleDwgUnderlay;
@@ -210,10 +214,15 @@ public partial class PrintPreviewWindow : Window
         ChkShowCoordTable.IsChecked = _settings.ShowCoordinatesTable;
         ChkShowEdgeTable.IsChecked = _settings.ShowEdgesTable;
         ChkShowParcelAnalysis.IsChecked = _settings.ShowParcelAnalysisInPrint;
+        ChkFullWidthMap.IsChecked = _settings.FullWidthMapLayout;
+        ChkShowVertexLabels.IsChecked = _settings.ShowVertexLabelsOnMap;
+        ChkShowUtmOnMap.IsChecked = _settings.ShowUtmCoordsOnMap;
+        SldPrintLabelScale.Value = Math.Clamp(_settings.PrintLabelScale <= 0 ? 0.85 : _settings.PrintLabelScale, 0.55, 1.30);
+        SldPrintLabelOffset.Value = Math.Clamp(_settings.PrintLabelOffsetPx <= 0 ? 15.0 : _settings.PrintLabelOffsetPx, 6.0, 28.0);
+        UpdatePrintLabelStyleHints();
+        CmbWatermarkText.Text = _settings.WatermarkText ?? string.Empty;
+        TxtTrackingCode.Text = _settings.TrackingCode ?? string.Empty;
         ChkShowSignatures.IsChecked = _settings.ShowSignatureBlock;
-        TxtSig1.Text = _settings.SignatureTitle1 ?? "نقشه‌بردار / کارشناس فنی";
-        TxtSig2.Text = _settings.SignatureTitle2 ?? "مسئول واحد شهرسازی";
-        TxtSig3.Text = _settings.SignatureTitle3 ?? "شهردار / مدیر مجموعه";
 
         SaveUiToSettings();
     }
@@ -239,8 +248,7 @@ public partial class PrintPreviewWindow : Window
         _settings.ParcelNumber = TxtParcelNumber.Text.Trim();
         _settings.LandUse = TxtLandUse.Text.Trim();
         _settings.LocationAddress = TxtLocation.Text.Trim();
-        _settings.EngineerOrCompany = TxtEngineer.Text.Trim();
-        _settings.EngineerLicenseNumber = TxtLicense.Text.Trim();
+
         _settings.CustomDateShamsi = TxtShamsiDate.Text.Trim();
         _settings.ScaleLabelOverride = TxtScaleOverride.Text.Trim();
         _settings.Notes = TxtNotes.Text.Trim();
@@ -254,15 +262,19 @@ public partial class PrintPreviewWindow : Window
         _settings.ShowQrCode = ChkShowQrCode.IsChecked == true;
         _settings.ShowGeoJsonQrCode = ChkShowGeoJsonQrCode.IsChecked == true;
         _settings.ShowSignatureBlock = ChkShowSignatures.IsChecked == true;
-        _settings.SignatureTitle1 = TxtSig1.Text.Trim();
-        _settings.SignatureTitle2 = TxtSig2.Text.Trim();
-        _settings.SignatureTitle3 = TxtSig3.Text.Trim();
         _settings.ShowAttachmentsPage = ChkShowAttachmentsPage.IsChecked == true;
         _settings.PrintZoomOutFactor = Math.Clamp(SldPrintZoomOut.Value, 0.6, 6.0);
         _settings.ShowEdgeDistances = ChkShowDistances.IsChecked == true;
         _settings.ShowCoordinatesTable = ChkShowCoordTable.IsChecked == true;
         _settings.ShowEdgesTable = ChkShowEdgeTable.IsChecked == true;
         _settings.ShowParcelAnalysisInPrint = ChkShowParcelAnalysis.IsChecked == true;
+        _settings.FullWidthMapLayout = ChkFullWidthMap.IsChecked == true;
+        _settings.ShowVertexLabelsOnMap = ChkShowVertexLabels.IsChecked == true;
+        _settings.ShowUtmCoordsOnMap = ChkShowUtmOnMap.IsChecked == true;
+        _settings.PrintLabelScale = Math.Clamp(SldPrintLabelScale.Value, 0.55, 1.30);
+        _settings.PrintLabelOffsetPx = Math.Clamp(SldPrintLabelOffset.Value, 6.0, 28.0);
+        _settings.WatermarkText = CmbWatermarkText.Text?.Trim() ?? string.Empty;
+        _settings.TrackingCode = TxtTrackingCode.Text?.Trim() ?? string.Empty;
     }
 
     private void AnySettingChanged(object sender, RoutedEventArgs e)
@@ -281,26 +293,26 @@ public partial class PrintPreviewWindow : Window
             targetFeatures, _overlaps, _dimensions, _pins);
     }
 
-    private void BtnBrowseLogo_Click(object sender, RoutedEventArgs e)
+    private void RefreshOrgSettingsSummary()
     {
-        var dlg = new OpenFileDialog
-        {
-            Title = "انتخاب تصویر لوگو",
-            Filter = "تصاویر (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"
-        };
-        if (dlg.ShowDialog() == true)
-        {
-            _settings.LogoPath = dlg.FileName;
-            TxtLogoFile.Text = Path.GetFileName(dlg.FileName);
-            RefreshPreview();
-        }
-    }
+        string org = string.IsNullOrWhiteSpace(_settings.EngineerOrCompany) ? "تعریف‌نشده" : _settings.EngineerOrCompany;
+        string lic = string.IsNullOrWhiteSpace(_settings.EngineerLicenseNumber) ? "" : $" | پروانه: {_settings.EngineerLicenseNumber}";
+        string font = string.IsNullOrWhiteSpace(_settings.ReportFontName) ? "B Nazanin" : _settings.ReportFontName;
+        TxtOrgSummary.Text = $"{org}{lic} (فونت: {font})";
 
-    private void BtnClearLogo_Click(object sender, RoutedEventArgs e)
-    {
-        _settings.LogoPath = string.Empty;
-        TxtLogoFile.Text = "بدون لوگو";
-        RefreshPreview();
+        TxtLogoSummary.Text = !string.IsNullOrWhiteSpace(_settings.LogoPath) && File.Exists(_settings.LogoPath)
+            ? $"لوگو: ✅ {Path.GetFileName(_settings.LogoPath)} ({_settings.ReportLogoWidthMm}mm)"
+            : "لوگو: بدون لوگو (قابل تنظیم در بخش تنظیمات برنامه)";
+
+        static string FmtSig(string? t, string? n, string fallback)
+        {
+            string title = string.IsNullOrWhiteSpace(t) ? fallback : t.Trim();
+            return string.IsNullOrWhiteSpace(n) ? title : $"{title} ({n.Trim()})";
+        }
+        TxtSigSummary.Text = "امضاها: " + string.Join("  |  ",
+            FmtSig(_settings.SignatureTitle1, _settings.SignatureName1, "نقشه‌بردار"),
+            FmtSig(_settings.SignatureTitle2, _settings.SignatureName2, "شهرسازی"),
+            FmtSig(_settings.SignatureTitle3, _settings.SignatureName3, "شهردار"));
     }
 
     private void BtnPrintNow_Click(object sender, RoutedEventArgs e)
@@ -374,6 +386,37 @@ public partial class PrintPreviewWindow : Window
     private void BtnPrintZoomReset_Click(object sender, RoutedEventArgs e)
         => SldPrintZoomOut.Value = 1.0;
 
+    private void UpdatePrintLabelStyleHints()
+    {
+        if (TxtPrintLabelScale != null)
+            TxtPrintLabelScale.Text = $"{(int)Math.Round(SldPrintLabelScale.Value * 100.0)}%";
+        if (TxtPrintLabelOffset != null)
+            TxtPrintLabelOffset.Text = $"{(int)Math.Round(SldPrintLabelOffset.Value)} px";
+    }
+
+    private void SldPrintLabelStyle_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing) return;
+        UpdatePrintLabelStyleHints();
+        SaveUiToSettings();
+        RefreshPreview();
+    }
+
+    private void CmbWatermark_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        if (CmbWatermarkText.SelectedItem is ComboBoxItem cbi)
+            CmbWatermarkText.Text = cbi.Content?.ToString() ?? string.Empty;
+        SaveUiToSettings();
+        RefreshPreview();
+    }
+
+    private void BtnGenTrackingCode_Click(object sender, RoutedEventArgs e)
+    {
+        string code = $"NC-{PersianTextHelper.GetTodayShamsiCompact()}-{Random.Shared.Next(1000, 9999)}";
+        TxtTrackingCode.Text = code;
+    }
+
 
     private void CmbPrintTemplatePreset_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -383,27 +426,15 @@ public partial class PrintPreviewWindow : Window
         {
             case 1:
                 TxtProjectTitle.Text = "نقشه UTM جهت استعلام اداره ثبت اسناد و املاک";
-                TxtSig1.Text = "نقشه‌بردار دارای پروانه";
-                TxtSig2.Text = "کارشناس واحد فنی و املاک";
-                TxtSig3.Text = "شهردار";
                 break;
             case 2:
                 TxtProjectTitle.Text = "نقشه تعیین حدود و ابعاد جهت صدور پروانه ساختمانی";
-                TxtSig1.Text = "مهندس نقشه‌بردار";
-                TxtSig2.Text = "مسئول واحد شهرسازی";
-                TxtSig3.Text = "معاون فنی / شهردار";
                 break;
             case 3:
                 TxtProjectTitle.Text = "گزارش کروکی و جانمایی کمیسیون ماده ۱۰۰";
-                TxtSig1.Text = "بازرس کنترل ساختمان";
-                TxtSig2.Text = "مسئول دبیرخانه ماده ۱۰۰";
-                TxtSig3.Text = "شهردار";
                 break;
             default:
                 TxtProjectTitle.Text = "نقشه تفکیکی و تعیین محدوده UTM";
-                TxtSig1.Text = "نقشه‌بردار / کارشناس فنی";
-                TxtSig2.Text = "مسئول واحد شهرسازی";
-                TxtSig3.Text = "شهردار / مدیر مجموعه";
                 break;
         }
         _isInitializing = false;
@@ -436,6 +467,118 @@ public partial class PrintPreviewWindow : Window
         catch (Exception ex)
         {
             AppDialog.Show($"خطا در ساخت فایل Word:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void BtnExportExcel_Click(object sender, RoutedEventArgs e)
+    {
+        SaveUiToSettings();
+        var (features, _, _) = ResolvePrintSelection();
+        if (features.Count == 0)
+        {
+            AppDialog.Show("محدوده‌ای برای خروجی اکسل رسمی انتخاب نشده است.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "ذخیره گزارش رسمی قابل پرینت اکسل",
+            Filter = "Microsoft Excel (*.xlsx)|*.xlsx",
+            FileName = features.Count == 1 ? $"گزارش_رسمی_{features[0].EffectiveOwnerName}.xlsx" : "گزارش_رسمی_پلاک‌ها.xlsx"
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            ProjectIoService.ExportExcelFeatures(dlg.FileName, features, _settings, _settings.UseGroundArea, _cadModel);
+            AppDialog.Show("گزارش رسمی اکسل (.xlsx) با فرمول‌های محاسباتی زنده، سربرگ سازمانی و چیدمان قابل پرینت ذخیره شد.", "موفق", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            AppDialog.Show($"خطا در ساخت فایل اکسل:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void BtnEditOrgSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var appCfg = _appSettings ?? SettingsService.Load();
+        var win = new SettingsWindow(appCfg) { Owner = this };
+        if (win.ShowDialog() == true)
+        {
+            _settings.EngineerOrCompany = string.IsNullOrWhiteSpace(appCfg.DefaultOrganizationName) ? "شهرداری بریس" : appCfg.DefaultOrganizationName.Trim();
+            _settings.EngineerLicenseNumber = appCfg.DefaultLicenseNumber?.Trim() ?? string.Empty;
+            _settings.LogoPath = appCfg.DefaultLogoPath?.Trim() ?? string.Empty;
+            _settings.SignatureTitle1 = string.IsNullOrWhiteSpace(appCfg.DefaultSignatureTitle1) ? "نقشه‌بردار / کارشناس فنی" : appCfg.DefaultSignatureTitle1.Trim();
+            _settings.SignatureName1 = appCfg.DefaultSignatureName1?.Trim() ?? string.Empty;
+            _settings.SignatureTitle2 = string.IsNullOrWhiteSpace(appCfg.DefaultSignatureTitle2) ? "مسئول واحد شهرسازی" : appCfg.DefaultSignatureTitle2.Trim();
+            _settings.SignatureName2 = appCfg.DefaultSignatureName2?.Trim() ?? string.Empty;
+            _settings.SignatureTitle3 = string.IsNullOrWhiteSpace(appCfg.DefaultSignatureTitle3) ? "شهردار / مدیر مجموعه" : appCfg.DefaultSignatureTitle3.Trim();
+            _settings.SignatureName3 = appCfg.DefaultSignatureName3?.Trim() ?? string.Empty;
+            _settings.ReportFontName = string.IsNullOrWhiteSpace(appCfg.DefaultReportFont) ? "B Nazanin" : appCfg.DefaultReportFont.Trim();
+            _settings.ReportLogoWidthMm = appCfg.DefaultReportLogoWidthMm is >= 12 and <= 45 ? appCfg.DefaultReportLogoWidthMm : 24;
+            _settings.ReportLogoPosition = string.IsNullOrWhiteSpace(appCfg.DefaultReportLogoPosition) ? "Right" : appCfg.DefaultReportLogoPosition.Trim();
+
+            _onSettingsUpdated?.Invoke();
+            RefreshOrgSettingsSummary();
+            RefreshPreview();
+        }
+    }
+
+    private void BtnExportCaseBundle_Click(object sender, RoutedEventArgs e)
+    {
+        SaveUiToSettings();
+        var (features, primaryPoints, primaryMetrics) = ResolvePrintSelection();
+        var target = features.FirstOrDefault();
+        if (target == null || target.Points.Count == 0)
+        {
+            AppDialog.Show("محدوده‌ای با نقاط معتبر برای ساخت بسته تحویل پرونده انتخاب نشده است.", "توجه", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var dlg = new OpenFolderDialog
+        {
+            Title = "انتخاب پوشه مقصد جهت ساخت پوشه بسته تحویل پرونده"
+        };
+        if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.FolderName)) return;
+
+        try
+        {
+            static string SafeName(string? raw, string fallback)
+            {
+                string s = string.IsNullOrWhiteSpace(raw) ? fallback : raw.Trim();
+                foreach (char ch in Path.GetInvalidFileNameChars())
+                    s = s.Replace(ch, '_');
+                return s;
+            }
+
+            string ownerPart = SafeName(target.EffectiveOwnerName, "ملک");
+            string parcelPart = SafeName(string.IsNullOrWhiteSpace(target.ParcelNumber) ? target.Name : target.ParcelNumber, "پلاک");
+            string folderName = $"{ownerPart}_{parcelPart}_{PersianTextHelper.GetTodayShamsiCompact()}";
+            string bundleDir = Path.Combine(dlg.FolderName, folderName);
+            Directory.CreateDirectory(bundleDir);
+
+            string baseName = $"{ownerPart}_{parcelPart}";
+            string dxfPath = Path.Combine(bundleDir, $"{baseName}.dxf");
+            string docxPath = Path.Combine(bundleDir, $"{baseName}_گزارش_رسمی.docx");
+            string xlsxPath = Path.Combine(bundleDir, $"{baseName}_جدول_رسمی.xlsx");
+            string pngPath = Path.Combine(bundleDir, $"{baseName}_نقشه_300DPI.png");
+
+            CadFileService.ExportFeaturesToDxf(dxfPath, features, _settings.UseGroundArea, _dimensions, _pins);
+            WordReportService.ExportOfficialWordReport(docxPath, target, _settings, _settings.UseGroundArea, _persianDigits, _allFeatures, _cadModel);
+            ProjectIoService.ExportExcelFeatures(xlsxPath, features, _settings, _settings.UseGroundArea, _cadModel);
+            OfficialPrintService.ExportSheetToPng(
+                pngPath, _cadModel, primaryPoints, primaryMetrics, _settings, _persianDigits,
+                _activeZone, _activeNorthern, _fallbackLat, _fallbackLon,
+                features, _overlaps, _dimensions, _pins);
+
+            AppDialog.Show(
+                $"بسته کامل تحویل پرونده با موفقیت در پوشه زیر ساخته شد:\n{bundleDir}\n\n• فایل اتوکد با زوم خودکار (.dxf)\n• گزارش رسمی قابل ویرایش (.docx)\n• جدول رسمی محاسباتی و قابل پرینت (.xlsx)\n• نقشه رسمی باکیفیت 300 DPI (.png)",
+                "بسته تحویل پرونده آماده است",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            AppDialog.Show($"خطا در ساخت بسته تحویل پرونده:\n{ex.Message}", "خطا", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 }
